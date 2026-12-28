@@ -17,6 +17,8 @@ ALLOWED = scanner.load_allowlist(os.path.join(HERE, "allowed_packages.txt"))
 SESSIONS, FAILS = {}, {}
 S_LOCK = threading.Lock()
 INSTALL_LOCK = threading.Lock()
+MB = 1024 * 1024
+STATS, STAT_LOCK = {}, threading.Lock()
 SEC = {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
        "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
 
@@ -53,6 +55,51 @@ def pop_flash(s):
     with S_LOCK:
         f, s["flash"] = s["flash"], None
     return f
+
+
+def sample_once():
+    now = time.time()
+    for rec in users.list_users().values():
+        uid = rec["uid"]
+        u = runner.usage(uid)
+        dk = runner.disk(uid)
+        with STAT_LOCK:
+            prev = dict(STATS.get(uid, {}))
+        cpu_pct = 0.0
+        if prev.get("t") and u["cpu_ns"] > 0 and u["cpu_ns"] >= prev.get("cpu_ns", 0):
+            dt = now - prev["t"]
+            if dt > 0:
+                cores = (u["cpu_ns"] - prev["cpu_ns"]) / 1e9 / dt
+                cpu_pct = min(100.0, cores / runner.CPU_CORES * 100)
+        with STAT_LOCK:
+            STATS[uid] = {"t": now, "cpu_ns": u["cpu_ns"], "cpu_pct": cpu_pct,
+                          "mem": u["mem"], "disk_used": dk["used"],
+                          "disk_total": dk["total"], "running": u["active"]}
+
+
+def sampler():
+    while True:
+        try:
+            sample_once()
+        except Exception:
+            pass
+        time.sleep(5)
+
+
+def view(uid):
+    with STAT_LOCK:
+        st = dict(STATS.get(uid, {}))
+    mem, used = st.get("mem", 0), st.get("disk_used", 0)
+    total = st.get("disk_total") or users.DISK_MB * MB
+    cpu = st.get("cpu_pct", 0.0)
+    return {
+        "cpu_pct": round(cpu, 1), "cpu_text": "%.1f%% of 0.5 core" % cpu,
+        "mem_pct": min(100.0, mem / runner.MEM_BYTES * 100),
+        "mem_text": "%.0f / 512 MB" % (mem / MB),
+        "disk_pct": min(100.0, used / total * 100) if total else 0.0,
+        "disk_text": "%.0f / %d MB" % (used / MB, total // MB),
+        "running": st.get("running", False),
+    }
 
 
 class H(BaseHTTPRequestHandler):
@@ -116,11 +163,19 @@ class H(BaseHTTPRequestHandler):
         s, rec = self.current()
         if not s:
             return self.go("/login")
+        if url.path == "/api/stats":
+            return self.out(200, json.dumps(view(rec["uid"])), "application/json")
         if url.path == "/":
             uid = rec["uid"]
+            plan = {"username": s["user"], "role": rec["role"],
+                    "ram": "%d MB" % (runner.MEM_BYTES // MB),
+                    "cpu": "%s core" % runner.CPU_CORES,
+                    "disk": "%d MB" % users.DISK_MB,
+                    "tasks": str(runner.TASKS)}
             return self.out(200, ui.dashboard(s["user"], rec["role"], rec.get("bot", {}),
                                               runner.state(uid), runner.tail_log(uid),
-                                              pop_flash(s), s["csrf"], nonce), nonce=nonce)
+                                              pop_flash(s), s["csrf"], nonce,
+                                              view(uid), plan), nonce=nonce)
         if url.path == "/admin":
             if rec["role"] != "admin":
                 return self.out(403, ui.msg_page("ခွင့်မရှိပါ", nonce), nonce=nonce)
@@ -257,6 +312,7 @@ def main():
         print("admin created:", sys.argv[2])
         return
     users.mount_all()
+    threading.Thread(target=sampler, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
 
 

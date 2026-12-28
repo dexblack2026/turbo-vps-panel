@@ -108,3 +108,33 @@ def tail_log(uid, n=60):
             return f.read().decode("utf-8", "replace").splitlines()[-n:]
     except FileNotFoundError:
         return []
+
+
+MEM_BYTES = 512 * 1024 * 1024
+CPU_CORES = 0.5
+U64_MAX = 2 ** 63
+
+
+def usage(uid):
+    """systemd ကနေ RAM bytes, CPU ns (စုစည်း), running ဟုတ်/မဟုတ် ဖတ်"""
+    r = subprocess.run(["systemctl", "show", unit(uid), "-p", "MemoryCurrent",
+                        "-p", "CPUUsageNSec", "-p", "ActiveState"],
+                       capture_output=True, text=True)
+    vals = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
+
+    def num(k):
+        v = vals.get(k, "")
+        return int(v) if v.isdigit() and int(v) < U64_MAX else 0
+
+    return {"mem": num("MemoryCurrent"), "cpu_ns": num("CPUUsageNSec"),
+            "active": vals.get("ActiveState") == "active"}
+
+
+def disk(uid):
+    """loop disk mount ဖြစ်မှ တိုင်းမယ် (မဟုတ်ရင် root fs ကို မတိုင်းမိအောင်)"""
+    d = users.user_dir(uid)
+    if not os.path.ismount(d):
+        return {"used": 0, "total": 0}
+    s = os.statvfs(d)
+    return {"used": (s.f_blocks - s.f_bfree) * s.f_frsize,
+            "total": s.f_blocks * s.f_frsize}

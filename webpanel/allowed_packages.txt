@@ -1,0 +1,20 @@
+# Allowed pip packages (one per line). Add here, then restart the panel.
+python-telegram-bot
+pyTelegramBotAPI
+aiogram
+telethon
+requests
+aiohttp
+httpx
+python-dotenv
+Pillow
+beautifulsoup4
+PyYAML
+python-dateutil
+pytz
+schedule
+APScheduler
+cryptography
+PyJWT
+qrcode
+yt-dlp

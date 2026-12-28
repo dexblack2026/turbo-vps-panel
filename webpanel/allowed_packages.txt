@@ -18,3 +18,4 @@ cryptography
 PyJWT
 qrcode
 yt-dlp
+openai

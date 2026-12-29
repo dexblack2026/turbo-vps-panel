@@ -1,11 +1,16 @@
-"""Per-user venv, bot code, token file, systemd transient unit (limits + sandbox)."""
+"""venv, pip, systemd units, file I/O. User bots are limited; admin bots are unlimited."""
 import os, re, shutil, subprocess
 import users
 
 LOG_DIR = "/var/log/vps-webpanel"
 TOKEN_RE = re.compile(r"^\d{5,12}:[A-Za-z0-9_-]{30,}$")
 CHAT_RE = re.compile(r"^-?\d{1,20}$")
-MEM, CPU, TASKS = "512M", "50%", 64
+FILE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,60}$")
+EXTS = (".py", ".txt", ".json", ".md", ".csv")
+MEM_BYTES = 512 * 1024 * 1024
+CPU_CORES = 0.5
+TASKS = 64
+U64_MAX = 2 ** 63
 
 
 class RunError(Exception):
@@ -23,6 +28,56 @@ def ready(uid):
     return all(os.path.isfile(p) for p in (bot_file(uid), venv_py(uid), env_file(uid)))
 
 
+# ---------- files (user can edit inside own disk only) ----------
+def safe_name(name):
+    name = os.path.basename(str(name or "").strip())
+    if not FILE_RE.match(name) or name.startswith(".") or not name.endswith(EXTS):
+        raise RunError("ဖိုင်နာမည် / အမျိုးအစား မမှန်ပါ (.py .txt .json .md .csv)")
+    return name
+
+
+def _path(uid, name):
+    return os.path.join(users.user_dir(uid), safe_name(name))
+
+
+def list_files(uid):
+    d = users.user_dir(uid)
+    out = []
+    try:
+        names = sorted(os.listdir(d))
+    except FileNotFoundError:
+        return out
+    for n in names:
+        p = os.path.join(d, n)
+        if FILE_RE.match(n) and n.endswith(EXTS) and os.path.isfile(p):
+            out.append((n, os.path.getsize(p)))
+    return out
+
+
+def exists(uid, name):
+    return os.path.isfile(_path(uid, name))
+
+
+def read_file(uid, name):
+    with open(_path(uid, name), encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def write_file(uid, sysuser, name, data: bytes):
+    p = _path(uid, name)
+    tmp = p + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, 0o600)
+    shutil.chown(tmp, user=sysuser, group=sysuser)
+    os.replace(tmp, p)
+
+
+def delete_file(uid, name):
+    os.remove(_path(uid, name))
+
+
+# ---------- env (token/chat, root-only, outside user disk) ----------
 def write_env(uid, token, chat):
     if not TOKEN_RE.match(token):
         raise RunError("Bot token format မမှန်ပါ")
@@ -36,6 +91,7 @@ def write_env(uid, token, chat):
     os.replace(tmp, env_file(uid))
 
 
+# ---------- install ----------
 def _as_user(sysuser, d, cmd, log, timeout):
     full = ["runuser", "-u", sysuser, "--", "env", f"HOME={d}", *cmd]
     try:
@@ -46,45 +102,48 @@ def _as_user(sysuser, d, cmd, log, timeout):
         raise RunError("Install မအောင်မြင်ပါ — Logs ကြည့်ပါ")
 
 
-def prepare(uid, sysuser, source: bytes, packages):
+def install(uid, sysuser, packages):
     d = users.user_dir(uid)
-    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
-    with open(bot_file(uid), "wb") as f:
-        f.write(source)
-    os.chmod(bot_file(uid), 0o600)
-    shutil.chown(bot_file(uid), user=sysuser, group=sysuser)
-
     venv = os.path.join(d, "venv")
+    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
     with open(log_file(uid), "ab") as log:
         log.write(b"\n--- install ---\n")
         if not os.path.exists(venv_py(uid)):
             _as_user(sysuser, d, ["/usr/bin/python3", "-m", "venv", venv], log, 180)
         if packages:
-            _as_user(sysuser, d, [venv_py(uid), "-m", "pip", "install",
-                                  "--no-cache-dir", "--disable-pip-version-check",
-                                  "--only-binary=:all:", *packages], log, 900)
+            _as_user(sysuser, d, [venv_py(uid), "-m", "pip", "install", "--no-cache-dir",
+                                  "--disable-pip-version-check", "--only-binary=:all:",
+                                  *packages], log, 900)
     return venv_py(uid)
 
 
-def _props(uid, sysuser):
+def prepare(uid, sysuser, source: bytes, packages):
+    write_file(uid, sysuser, "bot.py", source)
+    return install(uid, sysuser, packages)
+
+
+# ---------- systemd ----------
+def _props(uid, sysuser, unlimited):
     d = users.user_dir(uid)
-    return [
+    props = [
         "-p", f"User={sysuser}", "-p", f"Group={sysuser}",
         "-p", f"WorkingDirectory={d}", "-p", f"EnvironmentFile={env_file(uid)}",
-        "-p", f"MemoryMax={MEM}", "-p", "MemorySwapMax=0",
-        "-p", f"CPUQuota={CPU}", "-p", f"TasksMax={TASKS}",
         "-p", "Restart=always", "-p", "RestartSec=5",
         "-p", "NoNewPrivileges=yes", "-p", "PrivateTmp=yes",
         "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
         "-p", "ProtectKernelTunables=yes", "-p", f"ReadWritePaths={d}",
         "-p", f"StandardOutput=append:{log_file(uid)}", "-p", "StandardError=inherit",
     ]
+    if not unlimited:   # admin → RAM/CPU/process limit မရှိ
+        props += ["-p", f"MemoryMax={MEM_BYTES}", "-p", "MemorySwapMax=0",
+                  "-p", f"CPUQuota={int(CPU_CORES * 100)}%", "-p", f"TasksMax={TASKS}"]
+    return props
 
 
-def start(uid, sysuser, py):
+def start(uid, sysuser, py, unlimited=False):
     stop(uid)
     cmd = ["systemd-run", f"--unit={unit(uid)}", "--collect", "--quiet",
-           *_props(uid, sysuser), "--", py, bot_file(uid)]
+           *_props(uid, sysuser, unlimited), "--", py, bot_file(uid)]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise RunError("Start မအောင်မြင်ပါ: " + r.stderr.strip()[-200:])
@@ -100,23 +159,7 @@ def state(uid):
     return r.stdout.strip() or "inactive"
 
 
-def tail_log(uid, n=60):
-    try:
-        with open(log_file(uid), "rb") as f:
-            f.seek(0, 2)
-            f.seek(max(0, f.tell() - 32768))
-            return f.read().decode("utf-8", "replace").splitlines()[-n:]
-    except FileNotFoundError:
-        return []
-
-
-MEM_BYTES = 512 * 1024 * 1024
-CPU_CORES = 0.5
-U64_MAX = 2 ** 63
-
-
 def usage(uid):
-    """systemd ကနေ RAM bytes, CPU ns (စုစည်း), running ဟုတ်/မဟုတ် ဖတ်"""
     r = subprocess.run(["systemctl", "show", unit(uid), "-p", "MemoryCurrent",
                         "-p", "CPUUsageNSec", "-p", "ActiveState"],
                        capture_output=True, text=True)
@@ -131,10 +174,29 @@ def usage(uid):
 
 
 def disk(uid):
-    """loop disk mount ဖြစ်မှ တိုင်းမယ် (မဟုတ်ရင် root fs ကို မတိုင်းမိအောင်)"""
+    """loop disk (user) — statvfs"""
     d = users.user_dir(uid)
     if not os.path.ismount(d):
         return {"used": 0, "total": 0}
     s = os.statvfs(d)
-    return {"used": (s.f_blocks - s.f_bfree) * s.f_frsize,
-            "total": s.f_blocks * s.f_frsize}
+    return {"used": (s.f_blocks - s.f_bfree) * s.f_frsize, "total": s.f_blocks * s.f_frsize}
+
+
+def disk_used(uid):
+    """admin plain folder — du (sampler က 60 စက္ကန့်တစ်ကြိမ်သာ ခေါ်)"""
+    try:
+        out = subprocess.run(["du", "-sb", users.user_dir(uid)], capture_output=True,
+                             text=True, timeout=20).stdout
+        return int(out.split()[0])
+    except Exception:
+        return 0
+
+
+def tail_log(uid, n=60):
+    try:
+        with open(log_file(uid), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 32768))
+            return f.read().decode("utf-8", "replace").splitlines()[-n:]
+    except FileNotFoundError:
+        return []

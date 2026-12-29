@@ -80,10 +80,20 @@ def is_unlimited(rec):
     return rec.get("role") == "admin"
 
 
-def update_bot(username, **kw):
+BOTS = (1, 2)
+
+
+def slot(rec, n):
+    """bot တစ်ခုချင်းအတွက် folder/container သီးသန့် (bot 2 = uid-2)"""
+    if n != 2:
+        return rec
+    return {**rec, "uid": rec["uid"] + "-2", "bot": rec.get("bot2", {}), "slot": 2}
+
+
+def update_bot(username, n=1, **kw):
     with _LOCK:
         db = _load()
-        db[username].setdefault("bot", {}).update(kw)
+        db[username].setdefault("bot2" if n == 2 else "bot", {}).update(kw)
         _save(db)
 
 
@@ -159,6 +169,9 @@ def mount_all():
                 migrate_admin(rec["uid"], rec["sysuser"])
             else:
                 mount_disk(rec["uid"], rec["sysuser"], rec.get("role", "user"))
+            b = slot(rec, 2)["uid"]
+            if os.path.isdir(user_dir(b)):
+                mount_disk(b, rec["sysuser"], rec.get("role", "user"))
         except (subprocess.CalledProcessError, OSError):
             pass
 

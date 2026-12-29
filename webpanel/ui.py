@@ -26,6 +26,10 @@ background:rgba(5,7,13,.65);border-bottom:1px solid var(--line)}
 .mark{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#06101c;font-size:16px;
 background:linear-gradient(135deg,var(--c1),var(--c2) 60%,var(--c3));box-shadow:0 6px 24px rgba(139,92,246,.35)}
 nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+details.menu{margin-left:auto;position:relative}
+details.menu summary{list-style:none;cursor:pointer;font-size:24px;padding:4px 12px;border:1px solid var(--line);border-radius:12px}
+details.menu summary::-webkit-details-marker{display:none}
+details.menu nav{position:absolute;right:0;top:calc(100% + 8px);width:240px;max-height:75vh;overflow-y:auto;display:flex;flex-direction:column;align-items:stretch;gap:4px;margin:0;padding:10px;background:#11141c;border:1px solid var(--line);border-radius:16px}
 nav a{color:var(--mut);text-decoration:none;padding:7px 13px;border-radius:999px;font-weight:600;font-size:14px;transition:.2s}
 nav a:hover{color:var(--txt);background:rgba(255,255,255,.05)}
 nav a.on{color:#fff;background:linear-gradient(90deg,rgba(34,211,238,.18),rgba(139,92,246,.24));box-shadow:inset 0 0 0 1px rgba(139,92,246,.4)}
@@ -150,6 +154,10 @@ JS = r"""
       ring('cpu', d.cpu_pct, d.cpu_center, d.cpu_detail);
       ring('mem', d.mem_pct, d.mem_center, d.mem_detail);
       ring('disk', d.disk_pct, d.disk_center, d.disk_detail);
+      document.getElementById('stime').textContent = d.server_time;
+      document.getElementById('sup').textContent = d.server_up;
+      document.getElementById('ntxt').textContent = d.notice;
+      document.getElementById('nbox').hidden = !d.notice;
     }).catch(function () {});
   }
   if (document.getElementById('cpu-r')) { tick(); setInterval(tick, 5000); }
@@ -183,7 +191,12 @@ def nav(role, active, csrf):
     logout = ("<form class=logout method=post action=/logout>"
               "<input type=hidden name=csrf value='%s'>"
               "<button class='btn sm'>Logout</button></form>") % esc(csrf)
-    return "<div class=brand><span class=mark>⚡</span>TURBO</div><nav>" + items + dev + logout + "</nav>"
+    if role == "admin":
+        items += ("<div class=sep></div><a href='/admin#notice'>📢 အသိပေးစာ</a>"
+                  "<a href='/admin#signup'>⚙ Signup settings</a>"
+                  "<a href='/admin#manage'>👤 အကောင့် စီမံရန်</a>")
+    return ("<div class=brand><span class=mark>⚡</span>TURBO</div><details class=menu>"
+            "<summary aria-label=Menu>☰</summary><nav>" + items + "<div class=sep></div>" + dev + logout + "</nav></details>")
 
 
 def _flash(f):
@@ -285,8 +298,15 @@ def dashboard(user, role, bot, state, logs, flash, csrf, nonce, v, plan):
               "<p id=msg class=mut style='margin:10px 0 0'></p>"
               "<p class=mut style='margin:10px 0 0;font-size:13px'>ဖိုင်ကို edit ပြင်ချင်ရင် Files မှာ ပြင်နိုင်ပါတယ်။</p>"
               "</div>") % esc(csrf)
-    body = (_flash(flash) + status +
-            "<div class=grid2><div>" + rings + logs_html + "</div>"
+    notice = ("<div id=nbox class=card style='margin-bottom:14px'%s><b>📢 အသိပေးစာ</b>"
+              "<p id=ntxt style='white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0'>%s</p></div>") % (
+        "" if v["notice"] else " hidden", esc(v["notice"]))
+    server = ("<div class=eyebrow>Server</div><div class=card>"
+              "<div class=kv><span>Time (MMT)</span><b id=stime>%s</b></div>"
+              "<div class=kv><span>Uptime</span><b id=sup>%s</b></div></div>") % (
+        esc(v["server_time"]), esc(v["server_up"]))
+    body = (_flash(flash) + notice + status +
+            "<div class=grid2><div>" + rings + server + logs_html + "</div>"
             "<div>" + plan_html + upload + "</div></div>")
     return layout("TURBO · Dashboard", body, nonce, nav(role, "dash", csrf))
 
@@ -343,7 +363,7 @@ def admin_page(rows, cfg, flash, csrf, nonce, role):
                     for o in ("user", "developer", "admin")))
         for r in rows)
     table = ("<div class=tbl><table><tr><th>User</th><th>Role</th><th>Bot</th><th>Change role</th></tr>%s</table></div>" % trs)
-    settings_card = ("<div class=eyebrow>Signup settings</div><div class=card>"
+    settings_card = ("<div class=eyebrow id=signup>Signup settings</div><div class=card>"
                      "<form method=post action=/admin/settings><input type=hidden name=csrf value='%s'>"
                      "<label class=chk><input type=checkbox name=signup_open value=1%s> User အကောင့်ဖွင့်ခွင့် ပြု</label>"
                      "<label>Invite code (ဗလာထားရင် မလိုပါ)</label>"
@@ -359,7 +379,7 @@ def admin_page(rows, cfg, flash, csrf, nonce, role):
               "<div class=btns><button class='btn pri'>ဖန်တီးမယ်</button></div></form></div>") % esc(csrf)
     opts = "".join("<option value='%s'>%s%s</option>" % (esc(r["name"]), esc(r["name"]), " (banned)" if r["banned"] else "")
                    for r in rows if r["role"] != "admin")
-    manage = ("<div class=eyebrow>အကောင့် စီမံရန်</div><div class=card>"
+    manage = ("<div class=eyebrow id=manage>အကောင့် စီမံရန်</div><div class=card>"
               "<form method=post action=/admin/manage><input type=hidden name=csrf value='%s'>"
               "<label>User</label><select name=user required>%s</select>"
               "<label class=chk><input type=checkbox name=confirm value=1 required> သေချာပါတယ် (ဖျက်ရင် ပြန်မရပါ)</label>"
@@ -368,9 +388,14 @@ def admin_page(rows, cfg, flash, csrf, nonce, role):
               "<button class=btn name=act value=unban>Unban</button>"
               "<button class='btn dng' name=act value=clear>🧹 Data ရှင်း</button>"
               "<button class='btn dng' name=act value=delete>🗑 Account ဖျက်</button></div></form></div>") % (esc(csrf), opts)
+    note = ("<div class=eyebrow id=notice>User များသို့ အသိပေးစာ</div><div class=card>"
+            "<form method=post action=/admin/notice><input type=hidden name=csrf value='%s'>"
+            "<textarea name=notice rows=4 maxlength=1000 style='width:100%%;min-height:100px'>%s</textarea>"
+            "<div class=btns><button class='btn pri'>ပို့မယ်</button></div></form>"
+            "<p class=mut>ဗလာထားပြီး ပို့ရင် စာ ပျောက်ပါမယ်</p></div>") % (esc(csrf), esc(cfg["notice"]))
     body = (_flash(flash) + "<h1>Admin</h1><p class=sub>အကောင့်များ၊ role နှင့် signup ဆက်တင်</p>"
             "<div class=grid2><div><div class=eyebrow>Users</div><div class=card>" + table + "</div>" + manage + "</div>"
-            "<div>" + settings_card + create + "</div></div>")
+            "<div>" + note + settings_card + create + "</div></div>")
     return layout("TURBO · Admin", body, nonce, nav(role, "admin", csrf))
 
 

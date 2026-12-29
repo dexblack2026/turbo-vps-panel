@@ -18,14 +18,31 @@ font:15px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 background-image:radial-gradient(1000px 600px at 8% -12%,rgba(139,92,246,.24),transparent 60%),
 radial-gradient(800px 500px at 100% 0%,rgba(34,211,238,.14),transparent 60%);background-attachment:fixed}
 input[type=hidden]{display:none}
+[id]{scroll-margin-top:80px}
 .wrap{max-width:1180px;margin:0 auto;padding:18px 16px 28px}
-header.bar{position:sticky;top:0;z-index:5;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-background:rgba(5,7,13,.65);border-bottom:1px solid var(--line)}
+header.bar{position:sticky;top:0;z-index:5;
+background:rgba(5,7,13,.95);border-bottom:1px solid var(--line)}
 .bar-in{max-width:1180px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.22em;font-size:16px}
 .mark{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#06101c;font-size:16px;
 background:linear-gradient(135deg,var(--c1),var(--c2) 60%,var(--c3));box-shadow:0 6px 24px rgba(139,92,246,.35)}
 nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;justify-content:space-around;background:#0d1018;border-top:1px solid var(--line);padding:8px 4px calc(8px + env(safe-area-inset-bottom))}
+.tabs a{flex:1;text-align:center;text-decoration:none;color:var(--mut);font-size:11px;font-weight:700}
+.tabs a i{display:block;font-style:normal;font-size:20px;line-height:28px;width:54px;margin:0 auto;border-radius:999px}
+.tabs a.on{color:var(--c1)}.tabs a.on i{background:rgba(34,211,238,.14)}
+body{padding-bottom:80px}
+.botc{display:block;text-decoration:none;color:var(--txt);margin-bottom:12px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.tiles div{background:rgba(0,0,0,.3);border-radius:12px;padding:8px 10px;font-size:12px}.tiles b{display:block;font-size:14px}
+.acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.acts .btn{width:100%;text-align:center;text-decoration:none;font-size:13px;padding:12px 4px}
+.hello{margin:0 0 14px;font-size:24px}
+.hero{border-radius:22px;padding:20px;margin-bottom:14px;background:linear-gradient(135deg,#1e1b4b,#5b21b6 55%,#0e7490);color:#fff}
+.hero b{display:block;font-size:32px;margin:12px 0 4px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;text-align:center}
+.stats b{display:block;font-size:24px}
+.cta{display:block;text-align:center;text-decoration:none;margin:14px 0}
 details.menu{margin-left:auto;position:relative}
 details.menu summary{list-style:none;cursor:pointer;font-size:24px;padding:4px 12px;border:1px solid var(--line);border-radius:12px}
 details.menu summary::-webkit-details-marker{display:none}
@@ -154,10 +171,6 @@ JS = r"""
       ring('cpu', d.cpu_pct, d.cpu_center, d.cpu_detail);
       ring('mem', d.mem_pct, d.mem_center, d.mem_detail);
       ring('disk', d.disk_pct, d.disk_center, d.disk_detail);
-      document.getElementById('stime').textContent = d.server_time;
-      document.getElementById('sup').textContent = d.server_up;
-      document.getElementById('ntxt').textContent = d.notice;
-      document.getElementById('nbox').hidden = !d.notice;
     }).catch(function () {});
   }
   if (document.getElementById('cpu-r')) { tick(); setInterval(tick, 5000); }
@@ -196,7 +209,18 @@ def nav(role, active, csrf):
                   "<a href='/admin#signup'>⚙ Signup settings</a>"
                   "<a href='/admin#manage'>👤 အကောင့် စီမံရန်</a>")
     return ("<div class=brand><span class=mark>⚡</span>TURBO</div><details class=menu>"
-            "<summary aria-label=Menu>☰</summary><nav>" + items + "<div class=sep></div>" + dev + logout + "</nav></details>")
+            "<summary aria-label=Menu>☰</summary><nav>" + items + "<div class=sep></div>" + dev + logout + "</nav></details>"
+            + _tabs(role, active))
+
+
+def _tabs(role, active):
+    tabs = [("/", "⌂", "Home", "dash"), ("/manage#deploy", "＋", "Create", ""), ("/files", "▤", "Files", "files"),
+            ("/manage#plan", "◉", "Profile", "")]
+    if role == "admin":
+        tabs.append(("/admin", "⚙", "Admin", "admin"))
+    return "<div class=tabs>" + "".join(
+        "<a href='%s'%s><i>%s</i>%s</a>" % (h, " class=on" if k == active else "", i, n)
+        for h, i, n, k in tabs) + "</div>"
 
 
 def _flash(f):
@@ -261,7 +285,7 @@ def signup_page(err, nonce, need_invite, prefill=""):
     return layout("TURBO · Sign up", body, nonce)
 
 
-def dashboard(user, role, bot, state, logs, flash, csrf, nonce, v, plan):
+def dashboard(n, role, bot, state, logs, flash, csrf, nonce, v, plan):
     pill = "ok" if state == "active" else "bad"
     pk = ", ".join(bot.get("packages", [])) or "—"
     tok = "Token သိမ်းပြီး" if bot.get("has_token") else "Token မရှိသေး"
@@ -269,10 +293,17 @@ def dashboard(user, role, bot, state, logs, flash, csrf, nonce, v, plan):
         "<form method=post action=/action><input type=hidden name=csrf value='%s'>"
         "<button class='btn %s' name=act value=%s>%s</button></form>" % (esc(csrf), c, a, t)
         for a, c, t in [("start", "pri", "▶ Start"), ("restart", "", "↻ Restart"), ("stop", "dng", "■ Stop")])
-    status = ("<div class=card><div class=row><span class='pill %s'><i></i>%s</span>"
-              "<span class=tag %s>%s</span><span class=mut>%s · %s</span></div>"
-              "<p class=mut style='margin:10px 0 0'>Packages: %s</p><div class=btns>%s</div></div>") % (
-        pill, esc(state), esc(role), esc(role), esc(user), esc(tok), esc(pk), acts)
+    head = ("<div class=row style='margin-bottom:14px'><a class='btn sm' href='/'>←</a><h1 style='margin:0'>Manage bot</h1>"
+            "<span class=spacer></span><a class='btn sm' href='/manage'>↻</a></div>")
+    tiles = "".join("<div><span class=mut>%s</span><b>%s</b></div>" % (k, esc(x)) for k, x in
+                    [("Token", "Saved" if bot.get("has_token") else "—"),
+                     ("Packages", len(bot.get("packages", []))), ("RAM limit", plan["ram"])])
+    grid = acts + ("<a class=btn href='/edit?f=bot.py'>✎ Edit code</a><a class=btn href='/files'>▤ Files</a>"
+                   "<a class=btn href='#deploy'>⇪ Upload</a>")
+    status = (head + "<div class=card><div class=row><b>🤖 Bot %d</b><span class=spacer></span>"
+              "<span class='pill %s'><i></i>%s</span></div><div class=tiles>%s</div>"
+              "<p class=mut style='margin:10px 0 0'>Packages: %s</p></div>"
+              "<div class='card acts'>%s</div>") % (n, pill, esc(state), tiles, esc(pk), grid)
     rings = ("<div class=eyebrow>Resources</div><div class=card><div class=rings>"
              + ring("cpu", "CPU", "cpu", v["cpu_pct"], v["cpu_center"], v["cpu_detail"])
              + ring("mem", "RAM", "mem", v["mem_pct"], v["mem_center"], v["mem_detail"])
@@ -284,11 +315,11 @@ def dashboard(user, role, bot, state, logs, flash, csrf, nonce, v, plan):
                  "<form method=post action=/logs/clear><input type=hidden name=csrf value='%s'>"
                  "<button class='btn sm'>🧹 Clear logs</button></form></div>"
                  "<pre class=log>%s</pre></div>") % (esc(csrf), esc("\n".join(logs) or "(log မရှိသေး)"))
-    plan_html = ("<div class=eyebrow>Plan</div><div class=card>"
+    plan_html = ("<div class=eyebrow id=plan>Plan</div><div class=card>"
                  + kv("Username", plan["username"]) + kv("Role", plan["role"])
                  + kv("RAM", plan["ram"]) + kv("CPU", plan["cpu"])
                  + kv("Disk", plan["disk"]) + kv("Process", plan["tasks"]) + "</div>")
-    upload = ("<div class=eyebrow>Bot deploy</div><div class=card>"
+    upload = ("<div class=eyebrow id=deploy>Bot deploy</div><div class=card>"
               "<input type=hidden id=csrf value='%s'>"
               "<label>.py ဖိုင်</label><input type=file id=file accept=.py>"
               "<label>Bot token</label><input id=token type=password autocomplete=off "
@@ -298,17 +329,29 @@ def dashboard(user, role, bot, state, logs, flash, csrf, nonce, v, plan):
               "<p id=msg class=mut style='margin:10px 0 0'></p>"
               "<p class=mut style='margin:10px 0 0;font-size:13px'>ဖိုင်ကို edit ပြင်ချင်ရင် Files မှာ ပြင်နိုင်ပါတယ်။</p>"
               "</div>") % esc(csrf)
-    notice = ("<div id=nbox class=card style='margin-bottom:14px'%s><b>📢 အသိပေးစာ</b>"
-              "<p id=ntxt style='white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0'>%s</p></div>") % (
-        "" if v["notice"] else " hidden", esc(v["notice"]))
-    server = ("<div class=eyebrow>Server</div><div class=card>"
-              "<div class=kv><span>Time (MMT)</span><b id=stime>%s</b></div>"
-              "<div class=kv><span>Uptime</span><b id=sup>%s</b></div></div>") % (
-        esc(v["server_time"]), esc(v["server_up"]))
-    body = (_flash(flash) + notice + status +
-            "<div class=grid2><div>" + rings + server + logs_html + "</div>"
-            "<div>" + plan_html + upload + "</div></div>")
-    return layout("TURBO · Dashboard", body, nonce, nav(role, "dash", csrf))
+    body = (_flash(flash) + status +
+            "<div class=grid2><div>" + logs_html + rings + "</div>"
+            "<div>" + upload + plan_html + "</div></div>")
+    return layout("TURBO · Bot %d" % n, body, nonce, nav(role, "", csrf))
+
+
+def home_page(user, role, bots, flash, csrf, nonce, v):
+    cards = "".join(
+        "<a class='card botc' href='/bot?n=%d'><div class=row><b>🤖 Bot %d</b><span class=spacer></span>"
+        "<span class='pill %s'><i></i>%s</span></div><p class=mut>%s</p><span class=link>Manage →</span></a>" % (
+            n, n, "ok" if st == "active" else "bad", esc(st),
+            esc(", ".join(b.get("packages", [])) or "Bot မတင်ရသေးပါ"))
+        for n, b, st in bots)
+    run = sum(st == "active" for _, _, st in bots)
+    notice = ("<div class=card style='margin-bottom:14px'><b>📢 အသိပေးစာ</b><p style='white-space:pre-wrap'>%s</p></div>"
+              % esc(v["notice"])) if v["notice"] else ""
+    body = (_flash(flash) + "<p class=mut style='margin:0'>WELCOME BACK</p><h1 class=hello>Hello, " + esc(user) + "</h1>"
+            + notice +
+            "<div class=hero>Hosting status<b>%d / %d Online</b>Uptime %s · %s</div>" % (
+                run, len(bots), esc(v["server_up"]), esc(v["server_time"]))
+            + "<div class=eyebrow>Your bots</div>" + cards +
+            "<div class=card>🎧 အကူအညီလိုပါသလား? <a class=link href='%s' target=_blank rel=noopener>Get help ↗</a></div>" % CHANNEL)
+    return layout("TURBO · Home", body, nonce, nav(role, "dash", csrf))
 
 
 def files_page(rows, flash, csrf, nonce, role, user):

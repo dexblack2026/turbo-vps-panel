@@ -163,7 +163,7 @@ class H(BaseHTTPRequestHandler):
     def current(self):
         s = get_session(self.sid())
         rec = users.get(s["user"]) if s else None
-        return (s, rec) if rec else (None, None)
+        return (s, rec) if rec and not rec.get("banned") else (None, None)
 
     def out(self, code, body, ctype="text/html; charset=utf-8", nonce=None, extra=()):
         data = body.encode()
@@ -246,7 +246,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/admin":
             if rec["role"] != "admin":
                 return self.out(403, ui.msg_page("ခွင့်မရှိပါ", nonce), nonce=nonce)
-            rows = [{"name": n, "role": r["role"], "state": runner.state(r["uid"])}
+            rows = [{"name": n, "banned": r.get("banned", False), "role": r["role"], "state": runner.state(r["uid"])}
                     for n, r in sorted(users.list_users().items())]
             return self.out(200, ui.admin_page(rows, users.settings(), pop_flash(s),
                                                s["csrf"], nonce, rec["role"]), nonce=nonce)
@@ -270,7 +270,8 @@ class H(BaseHTTPRequestHandler):
         routes = {"/api/upload": self.api_upload, "/action": self.action, "/save": self.save_file,
                   "/newfile": self.new_file, "/delete": self.delete_file,
                   "/admin/create": self.admin_create, "/admin/role": self.admin_role,
-                  "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs}
+                  "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs,
+                  "/admin/manage": self.admin_manage}
         fn = routes.get(path)
         if not fn:
             return self.out(404, "not found", ctype="text/plain")
@@ -485,6 +486,38 @@ class H(BaseHTTPRequestHandler):
             set_flash(s, "bad", "Logs ရှင်းလို့ မရပါ")
         self.go("/")
 
+    def admin_manage(self, s, rec):
+        f = self.form()
+        if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "forbidden", ctype="text/plain")
+        name, act = f.get("user", ""), f.get("act", "")
+        target = users.get(name)
+        if not target or users.is_unlimited(target) or f.get("confirm") != "1":
+            set_flash(s, "bad", "User ရွေးပြီး အတည်ပြုပါ (admin ကို လုပ်မရပါ)")
+            return self.go("/admin")
+        try:
+            if act in ("stop", "ban"):
+                if act == "ban":
+                    users.set_banned(name, True)
+                runner.stop(target["uid"])
+                users.update_bot(name, enabled=False)
+            elif act == "unban":
+                users.set_banned(name, False)
+            elif act == "clear":
+                clear_user(name)
+            elif act == "delete":
+                runner.delete_data(target)
+                users.remove(name)
+                with S_LOCK:
+                    for sid in [k for k, v in SESSIONS.items() if v["user"] == name]:
+                        del SESSIONS[sid]
+            else:
+                raise ValueError(act)
+            set_flash(s, "ok", f"{name}: {act} ပြီးပါပြီ")
+        except (ValueError, OSError, subprocess.CalledProcessError):
+            set_flash(s, "bad", "မအောင်မြင်ပါ (log ကြည့်ပါ)")
+        self.go("/admin")
+
     def admin_settings(self, s, rec):
         f = self.form()
         if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
@@ -495,7 +528,27 @@ class H(BaseHTTPRequestHandler):
         self.go("/admin")
 
 
+def clear_user(name):
+    runner.clear_data(users.get(name))
+    users.update_bot(name, packages=[], enabled=False, has_token=False)
+
+
 def main():
+    if sys.argv[1:] == ["--list-users"]:
+        for name, r in sorted(users.list_users().items()):
+            print(f"  {name}  ({r['role']})")
+        return
+    if len(sys.argv) == 3 and sys.argv[1] == "--clear-data":
+        db = users.list_users()
+        # --all = admin မဟုတ်တဲ့ user အားလုံး
+        names = [n for n, r in db.items() if not users.is_unlimited(r)] if sys.argv[2] == "--all" else [sys.argv[2]]
+        for name in names:
+            if name not in db:
+                print("error: user မရှိပါ", file=sys.stderr)
+                sys.exit(1)
+            clear_user(name)
+            print("cleared:", name)
+        return
     if len(sys.argv) == 3 and sys.argv[1] == "--create-admin":
         pw = sys.stdin.readline().rstrip("\n")
         try:

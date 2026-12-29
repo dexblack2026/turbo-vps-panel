@@ -253,6 +253,38 @@ def disk_used(uid):
         return 0
 
 
+# ---------- clear / delete ----------
+def clear_data(rec):
+    """bot ရပ်ပြီး ဖိုင်၊ package၊ token၊ log အကုန်ဖျက် (account ကျန်)"""
+    uid = rec["uid"]
+    stop(uid)
+    users.mount_disk(uid, rec["sysuser"], rec["role"])  # mount မထားရင် data က .img ထဲ ကျန်မယ်
+    with os.scandir(users.user_dir(uid)) as it:
+        for e in it:
+            if e.is_dir(follow_symlinks=False):
+                shutil.rmtree(e.path)
+            else:
+                os.remove(e.path)
+    if os.path.exists(env_file(uid)):
+        os.remove(env_file(uid))
+    shutil.rmtree(log_dir(uid), ignore_errors=True)
+
+
+def delete_data(rec):
+    uid = rec["uid"]
+    stop(uid)
+    d = users.user_dir(uid)
+    if os.path.ismount(d):
+        subprocess.run(["umount", d], check=True)
+    if os.path.isdir(d):
+        shutil.rmtree(d)
+    for p in (d + ".img", env_file(uid)):
+        if os.path.exists(p):
+            os.remove(p)
+    shutil.rmtree(log_dir(uid), ignore_errors=True)
+    subprocess.run(["userdel", rec["sysuser"]], check=False)
+
+
 # ---------- logs ----------
 def clear_log(uid):
     os.makedirs(log_dir(uid), exist_ok=True)

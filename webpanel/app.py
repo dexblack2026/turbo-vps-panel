@@ -232,6 +232,8 @@ class H(BaseHTTPRequestHandler):
                                               runner.state(uid), runner.tail_log(uid),
                                               pop_flash(s), s["csrf"], nonce, view(rec),
                                               plan_of(s, rec)), nonce=nonce)
+        if path == "/logs/clear":          # GET ဖြင့် ဝင်ရင် dashboard သို့ ပြန်ပို့
+            return self.go("/")
         if path == "/files":
             return self.out(200, ui.files_page(runner.list_files(uid), pop_flash(s), s["csrf"],
                                                nonce, rec["role"], s["user"]), nonce=nonce)
@@ -272,7 +274,7 @@ class H(BaseHTTPRequestHandler):
         routes = {"/api/upload": self.api_upload, "/action": self.action, "/save": self.save_file,
                   "/newfile": self.new_file, "/delete": self.delete_file,
                   "/admin/create": self.admin_create, "/admin/role": self.admin_role,
-                  "/admin/settings": self.admin_settings}
+                  "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs}
         fn = routes.get(path)
         if not fn:
             return self.out(404, "not found", ctype="text/plain")
@@ -476,6 +478,17 @@ class H(BaseHTTPRequestHandler):
             set_flash(s, "bad", str(e) if isinstance(e, ValueError) else "ပြောင်းမရပါ (log ကြည့်ပါ)")
         self.go("/admin")
 
+    def clear_logs(self, s, rec):
+        f = self.form()
+        if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "CSRF", ctype="text/plain")
+        try:
+            runner.clear_log(rec["uid"])
+            set_flash(s, "ok", "Logs ရှင်းပြီးပါပြီ")
+        except OSError:
+            set_flash(s, "bad", "Logs ရှင်းလို့ မရပါ")
+        self.go("/")
+
     def admin_settings(self, s, rec):
         f = self.form()
         if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
@@ -496,6 +509,7 @@ def main():
             sys.exit(1)
         print("admin created:", sys.argv[2])
         return
+    users.ensure_dirs()
     users.mount_all()
     threading.Thread(target=sampler, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

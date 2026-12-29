@@ -62,7 +62,8 @@ def verify(username, pw):
         hash_pw(pw)
         return None
     salt = rec["pw"].split("$", 1)[0]
-    return rec if hmac.compare_digest(hash_pw(pw, salt), rec["pw"]) else None
+    ok = hmac.compare_digest(hash_pw(pw, salt), rec["pw"])
+    return rec if ok and not rec.get("banned") else None
 
 
 def get(username):
@@ -83,6 +84,20 @@ def update_bot(username, **kw):
     with _LOCK:
         db = _load()
         db[username].setdefault("bot", {}).update(kw)
+        _save(db)
+
+
+def set_banned(username, banned):
+    with _LOCK:
+        db = _load()
+        db[username]["banned"] = banned
+        _save(db)
+
+
+def remove(username):
+    with _LOCK:
+        db = _load()
+        db.pop(username, None)
         _save(db)
 
 

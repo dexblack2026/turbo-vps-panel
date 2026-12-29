@@ -95,6 +95,11 @@ def _own(d, sysuser):
     os.chmod(d, 0o700)
 
 
+def ensure_dirs():
+    for d in (os.path.dirname(USERS_DB), os.path.dirname(SETTINGS_DB), DATA_ROOT):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+
+
 def mount_disk(uid, sysuser, role="user"):
     d = user_dir(uid)
     os.makedirs(d, exist_ok=True)

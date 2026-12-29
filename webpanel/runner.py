@@ -1,8 +1,12 @@
-"""venv, pip, systemd units, file I/O. User bots are limited; admin bots are unlimited."""
+"""Docker runner: each user's bot runs in its own container.
+user  → --memory 512m --cpus 0.5 --pids-limit 64, 1 GB own disk
+admin → no limits, plain folder"""
 import os, re, shutil, subprocess
 import users
 
-LOG_DIR = "/var/log/vps-webpanel"
+PANEL_VERSION = "3.1.0"
+IMAGE = "python:3.12-slim"
+LOG_ROOT = "/var/log/vps-webpanel"
 TOKEN_RE = re.compile(r"^\d{5,12}:[A-Za-z0-9_-]{30,}$")
 CHAT_RE = re.compile(r"^-?\d{1,20}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,60}$")
@@ -10,25 +14,27 @@ EXTS = (".py", ".txt", ".json", ".md", ".csv")
 MEM_BYTES = 512 * 1024 * 1024
 CPU_CORES = 0.5
 TASKS = 64
-U64_MAX = 2 ** 63
 
 
 class RunError(Exception):
     pass
 
 
-def unit(uid):      return f"tgbot-{uid}"
+# ---------- paths / names ----------
+def unit(uid):      return f"tgbot-{uid}"           # container name
 def bot_file(uid):  return os.path.join(users.user_dir(uid), "bot.py")
-def venv_py(uid):   return os.path.join(users.user_dir(uid), "venv", "bin", "python3")
+def venv_py(uid):   return bot_file(uid)            # compat: app.py ဒီ path ကို ခေါ်တယ် (Docker မှာ မသုံး)
 def env_file(uid):  return os.path.join(users.DATA_ROOT, uid + ".env")
-def log_file(uid):  return os.path.join(LOG_DIR, uid + ".log")
+def log_dir(uid):   return os.path.join(LOG_ROOT, uid)
+def log_file(uid):  return os.path.join(log_dir(uid), "bot.log")
+def install_log(uid): return os.path.join(log_dir(uid), "install.log")
 
 
 def ready(uid):
-    return all(os.path.isfile(p) for p in (bot_file(uid), venv_py(uid), env_file(uid)))
+    return os.path.isfile(bot_file(uid)) and os.path.isfile(env_file(uid))
 
 
-# ---------- files (user can edit inside own disk only) ----------
+# ---------- files (user edits inside own disk only) ----------
 def safe_name(name):
     name = os.path.basename(str(name or "").strip())
     if not FILE_RE.match(name) or name.startswith(".") or not name.endswith(EXTS):
@@ -77,7 +83,7 @@ def delete_file(uid, name):
     os.remove(_path(uid, name))
 
 
-# ---------- env (token/chat, root-only, outside user disk) ----------
+# ---------- env (token/chat) — root-only, outside user disk ----------
 def write_env(uid, token, chat):
     if not TOKEN_RE.match(token):
         raise RunError("Bot token format မမှန်ပါ")
@@ -91,20 +97,35 @@ def write_env(uid, token, chat):
     os.replace(tmp, env_file(uid))
 
 
-# ---------- install ----------
-def _as_user(sysuser, d, cmd, log, timeout):
-    full = ["runuser", "-u", sysuser, "--", "env", f"HOME={d}", *cmd]
+# ---------- docker helpers ----------
+def _docker(args, timeout=120, log=None):
+    """docker ခေါ်ရာမှာ error တွေကို exception မဖြစ်အောင် returncode နဲ့ ပြန်ပေး"""
     try:
-        subprocess.run(full, cwd=d, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, check=True)
-    except subprocess.TimeoutExpired:
-        raise RunError("Install timeout — log ကြည့်ပါ")
-    except subprocess.CalledProcessError:
-        raise RunError("Install မအောင်မြင်ပါ — Logs ကြည့်ပါ")
+        return subprocess.run(["docker", *args], stdout=log if log else subprocess.PIPE,
+                              stderr=subprocess.STDOUT if log else subprocess.PIPE,
+                              timeout=timeout, text=not log)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(args, 127, "", f"docker error: {e}")
 
 
-def _log_tail(uid, n=3):
+def ensure_image():
+    if _docker(["image", "inspect", IMAGE], timeout=30).returncode == 0:
+        return
+    r = _docker(["pull", IMAGE], timeout=900)
+    if r.returncode != 0:
+        raise RunError("Docker image pull မအောင်မြင်ပါ: " + (r.stderr or "")[-200:])
+
+
+def _limits(unlimited):
+    if unlimited:
+        return []
+    return ["--memory", "512m", "--memory-swap", "512m",
+            "--cpus", str(CPU_CORES), "--pids-limit", str(TASKS)]
+
+
+def _tail(path, n=3):
     try:
-        with open(log_file(uid), "rb") as f:
+        with open(path, "rb") as f:
             f.seek(0, 2)
             f.seek(max(0, f.tell() - 4096))
             lines = [l for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
@@ -113,90 +134,97 @@ def _log_tail(uid, n=3):
         return ""
 
 
-def install(uid, sysuser, packages):
-    """venv + pip ကို root က ဆောက်/install လုပ်ပြီး ပိုင်ဆိုင်မှုကို bot user ကို လွှဲ။
-    (bot user ကို path ဝင်ခွင့် မလိုတော့အောင် — permission error ကို ရှောင်)"""
+# ---------- install (auto pip into user's disk, inside a throwaway container) ----------
+def install(uid, sysuser, packages, unlimited=False):
+    if not packages:
+        return None
+    ensure_image()
     d = users.user_dir(uid)
-    venv = os.path.join(d, "venv")
-    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
-    env = {**os.environ, "HOME": "/root", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
-    try:
-        with open(log_file(uid), "ab") as log:
-            log.write(b"\n--- install ---\n")
-            if not os.path.exists(venv_py(uid)):
-                shutil.rmtree(venv, ignore_errors=True)
-                subprocess.run(["/usr/bin/python3", "-m", "venv", venv], cwd="/",
-                               stdout=log, stderr=subprocess.STDOUT, timeout=300, check=True)
-            if packages:
-                subprocess.run([venv_py(uid), "-m", "pip", "install", "--no-cache-dir",
-                                "--only-binary=:all:", *packages], cwd="/", env=env,
-                               stdout=log, stderr=subprocess.STDOUT, timeout=900, check=True)
-        subprocess.run(["chown", "-R", f"{sysuser}:{sysuser}", venv], check=True)
-    except subprocess.TimeoutExpired:
-        raise RunError("Install timeout — log ကြည့်ပါ")
-    except subprocess.CalledProcessError:
-        raise RunError("Install မအောင်မြင်ပါ: " + _log_tail(uid))
-    return venv_py(uid)
-
-
-def prepare(uid, sysuser, source: bytes, packages):
-    write_file(uid, sysuser, "bot.py", source)
-    return install(uid, sysuser, packages)
-
-
-# ---------- systemd ----------
-def _props(uid, sysuser, unlimited):
-    d = users.user_dir(uid)
-    props = [
-        "-p", f"User={sysuser}", "-p", f"Group={sysuser}",
-        "-p", f"WorkingDirectory={d}", "-p", f"EnvironmentFile={env_file(uid)}",
-        "-p", "Restart=always", "-p", "RestartSec=5",
-        "-p", "NoNewPrivileges=yes", "-p", "PrivateTmp=yes",
-        "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
-        "-p", "ProtectKernelTunables=yes", "-p", f"ReadWritePaths={d}",
-        "-p", f"StandardOutput=append:{log_file(uid)}", "-p", "StandardError=inherit",
-    ]
-    if not unlimited:   # admin → RAM/CPU/process limit မရှိ
-        props += ["-p", f"MemoryMax={MEM_BYTES}", "-p", "MemorySwapMax=0",
-                  "-p", f"CPUQuota={int(CPU_CORES * 100)}%", "-p", f"TasksMax={TASKS}"]
-    return props
-
-
-def start(uid, sysuser, py, unlimited=False):
-    stop(uid)
-    cmd = ["systemd-run", f"--unit={unit(uid)}", "--collect", "--quiet",
-           *_props(uid, sysuser, unlimited), "--", py, bot_file(uid)]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    os.makedirs(log_dir(uid), exist_ok=True)
+    with open(install_log(uid), "ab") as log:
+        log.write(b"\n--- install ---\n")
+        log.flush()
+        r = _docker(["run", "--rm", *_limits(unlimited),
+                     "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                     "-v", f"{d}:/app", "-w", "/app", IMAGE,
+                     "pip", "install", "--no-cache-dir", "--disable-pip-version-check",
+                     "--only-binary=:all:", "--target", "/app/.pylib", *packages],
+                    timeout=900, log=log)
     if r.returncode != 0:
-        raise RunError("Start မအောင်မြင်ပါ: " + r.stderr.strip()[-200:])
+        raise RunError("Install မအောင်မြင်ပါ: " + _tail(install_log(uid)))
+    return None
+
+
+def prepare(uid, sysuser, source: bytes, packages, unlimited=False):
+    write_file(uid, sysuser, "bot.py", source)
+    return install(uid, sysuser, packages, unlimited)
+
+
+# ---------- run / stop / state ----------
+def start(uid, sysuser=None, py=None, unlimited=False):
+    if not ready(uid):
+        raise RunError("Bot ဖိုင် သို့မဟုတ် token မရှိသေးပါ")
+    ensure_image()
+    stop(uid)
+    d = users.user_dir(uid)
+    os.makedirs(log_dir(uid), exist_ok=True)
+    cmd = ["run", "-d", "--name", unit(uid), "--restart", "unless-stopped",
+           "--env-file", env_file(uid),
+           "-e", "PYTHONUNBUFFERED=1", "-e", "PYTHONPATH=/app/.pylib",
+           "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+           "-w", "/app", *_limits(unlimited),
+           "-v", f"{d}:/app", "-v", f"{log_dir(uid)}:/logs",
+           IMAGE, "sh", "-c", "exec python -u /app/bot.py >> /logs/bot.log 2>&1"]
+    r = _docker(cmd, timeout=120)
+    if r.returncode != 0:
+        raise RunError("Start မအောင်မြင်ပါ: " + (r.stderr or "").strip()[-200:])
 
 
 def stop(uid):
-    subprocess.run(["systemctl", "stop", unit(uid)], capture_output=True)
-    subprocess.run(["systemctl", "reset-failed", unit(uid)], capture_output=True)
+    _docker(["rm", "-f", unit(uid)], timeout=60)
 
 
 def state(uid):
-    r = subprocess.run(["systemctl", "is-active", unit(uid)], capture_output=True, text=True)
-    return r.stdout.strip() or "inactive"
+    r = _docker(["inspect", "-f", "{{.State.Status}}", unit(uid)], timeout=20)
+    if r.returncode != 0:
+        return "inactive"
+    s = r.stdout.strip()
+    return "active" if s == "running" else (s or "inactive")
 
 
-def usage(uid):
-    r = subprocess.run(["systemctl", "show", unit(uid), "-p", "MemoryCurrent",
-                        "-p", "CPUUsageNSec", "-p", "ActiveState"],
-                       capture_output=True, text=True)
-    vals = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
+# ---------- resource usage (one call for every container) ----------
+_UNITS = {"B": 1, "KB": 1000, "KIB": 1024, "MB": 1000**2, "MIB": 1024**2,
+          "GB": 1000**3, "GIB": 1024**3}
 
-    def num(k):
-        v = vals.get(k, "")
-        return int(v) if v.isdigit() and int(v) < U64_MAX else 0
 
-    return {"mem": num("MemoryCurrent"), "cpu_ns": num("CPUUsageNSec"),
-            "active": vals.get("ActiveState") == "active"}
+def _size(txt):
+    m = re.match(r"\s*([\d.]+)\s*([A-Za-z]+)", txt or "")
+    if not m:
+        return 0
+    return int(float(m.group(1)) * _UNITS.get(m.group(2).upper(), 1))
+
+
+def all_usage():
+    """{uid: {"mem": bytes, "cores": float}} — ရှိနေတဲ့ container တွေအတွက်သာ"""
+    r = _docker(["stats", "--no-stream", "--format", "{{.Name}}|{{.MemUsage}}|{{.CPUPerc}}"], timeout=30)
+    out = {}
+    if r.returncode != 0:
+        return out
+    for line in r.stdout.splitlines():
+        parts = line.split("|")
+        if len(parts) != 3 or not parts[0].startswith("tgbot-"):
+            continue
+        uid = parts[0][len("tgbot-"):]
+        try:
+            cores = float(parts[2].strip().rstrip("%")) / 100
+        except ValueError:
+            cores = 0.0
+        out[uid] = {"mem": _size(parts[1].split("/")[0]), "cores": cores}
+    return out
 
 
 def disk(uid):
-    """loop disk (user) — statvfs"""
+    """user — loop disk (statvfs)"""
     d = users.user_dir(uid)
     if not os.path.ismount(d):
         return {"used": 0, "total": 0}
@@ -205,7 +233,7 @@ def disk(uid):
 
 
 def disk_used(uid):
-    """admin plain folder — du (sampler က 60 စက္ကန့်တစ်ကြိမ်သာ ခေါ်)"""
+    """admin — du (60 စက္ကန့်တစ်ကြိမ်)"""
     try:
         out = subprocess.run(["du", "-sb", users.user_dir(uid)], capture_output=True,
                              text=True, timeout=20).stdout
@@ -214,8 +242,9 @@ def disk_used(uid):
         return 0
 
 
+# ---------- logs ----------
 def clear_log(uid):
-    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+    os.makedirs(log_dir(uid), exist_ok=True)
     open(log_file(uid), "w").close()
 
 

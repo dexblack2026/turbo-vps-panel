@@ -753,6 +753,18 @@ wp_bots_status() {
   [[ -n $(systemctl list-units 'tgbot-*' --all --no-legend) ]] || info "No bots running yet"
 }
 
+wp_clear_data() {
+  if ! wp_installed; then err "Install the panel first"; return; fi
+  python3 "$WP_DIR/app.py" --list-users
+  local u a
+  read -rp "  Username (all = admin မဟုတ်သူ အားလုံး): " u
+  [[ -n $u ]] || { info "Cancelled"; return; }
+  read -rp "  Files, token, logs အကုန်ဖျက်မယ်။ (yes/no): " a
+  [[ $a == yes ]] || { info "Cancelled"; return; }
+  [[ $u == all ]] && u=--all
+  if python3 "$WP_DIR/app.py" --clear-data "$u"; then ok "Data cleared"; else err "Clear failed"; fi
+}
+
 wp_tunnel_help() {
   local port=${1:-$(wp_port)}
   echo
@@ -794,6 +806,7 @@ wp_menu() {
     opt 7 "Update panel code (keeps users & bots)"
     opt 8 "Bots status"
     opt 9 "Uninstall (removes everything)"
+    opt 10 "Clear user data"
     opt 0 "Back"
     echo
     read -rp "$PROMPT" c
@@ -807,6 +820,7 @@ wp_menu() {
       7) wp_update; pause ;;
       8) wp_bots_status; pause ;;
       9) wp_uninstall; pause ;;
+      10) wp_clear_data; pause ;;
       0) return ;;
       *) err "Invalid choice"; sleep 1 ;;
     esac

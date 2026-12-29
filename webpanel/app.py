@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""TURBO Web Panel: login, per-user bot hosting (upload → scan → install → run)."""
-import json, os, secrets, subprocess, sys, threading, time
+"""TURBO Web Panel: signup/login, bot hosting, file editor, resource stats, admin."""
+import hmac, json, os, secrets, subprocess, sys, threading, time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import runner, scanner, ui, users
 
@@ -11,18 +11,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("VPSPANEL_PORT", "8787"))
 SESSION_TTL = 8 * 3600
 MAX_FAILS, LOCK_SECS = 5, 300
+SIGNUP_PER_HOUR = 5
 MAX_BODY = 400_000
+MB = 1024 * 1024
 ALLOWED = scanner.load_allowlist(os.path.join(HERE, "allowed_packages.txt"))
 
-SESSIONS, FAILS = {}, {}
+SESSIONS, FAILS, SIGNUPS = {}, {}, {}
 S_LOCK = threading.Lock()
 INSTALL_LOCK = threading.Lock()
-MB = 1024 * 1024
 STATS, STAT_LOCK = {}, threading.Lock()
 SEC = {"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
        "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
 
 
+# ---------- sessions ----------
 def csp(nonce):
     script = f"'nonce-{nonce}'" if nonce else "'none'"
     return (f"default-src 'none'; style-src 'unsafe-inline'; script-src {script}; "
@@ -57,12 +59,36 @@ def pop_flash(s):
     return f
 
 
+def cookie(sid):
+    return f"sid={sid}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={SESSION_TTL}"
+
+
+# ---------- resource sampling ----------
+def fmt_size(b):
+    return f"{b / (10 * 1024 * MB):.1f} GB" if b >= 10 * 1024 * MB else f"{b / MB:.0f} MB"
+
+
+def host_caps():
+    mem = 0
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemTotal:"):
+                    mem = int(line.split()[1]) * 1024
+                    break
+    except OSError:
+        pass
+    st = os.statvfs("/")
+    return {"mem": mem or 1, "cores": os.cpu_count() or 1, "disk": st.f_blocks * st.f_frsize}
+
+
 def sample_once():
     now = time.time()
+    caps = host_caps()
     for rec in users.list_users().values():
         uid = rec["uid"]
+        unlimited = users.is_unlimited(rec)
         u = runner.usage(uid)
-        dk = runner.disk(uid)
         with STAT_LOCK:
             prev = dict(STATS.get(uid, {}))
         cpu_pct = 0.0
@@ -70,11 +96,21 @@ def sample_once():
             dt = now - prev["t"]
             if dt > 0:
                 cores = (u["cpu_ns"] - prev["cpu_ns"]) / 1e9 / dt
-                cpu_pct = min(100.0, cores / runner.CPU_CORES * 100)
+                cap = caps["cores"] if unlimited else runner.CPU_CORES
+                cpu_pct = min(100.0, cores / cap * 100)
+        if unlimited:
+            if now - prev.get("disk_t", 0) >= 60:
+                used, disk_t = runner.disk_used(uid), now
+            else:
+                used, disk_t = prev.get("disk_used", 0), prev.get("disk_t", 0)
+            total = caps["disk"]
+        else:
+            dk = runner.disk(uid)
+            used, total, disk_t = dk["used"], dk["total"], now
         with STAT_LOCK:
-            STATS[uid] = {"t": now, "cpu_ns": u["cpu_ns"], "cpu_pct": cpu_pct,
-                          "mem": u["mem"], "disk_used": dk["used"],
-                          "disk_total": dk["total"], "running": u["active"]}
+            STATS[uid] = {"t": now, "cpu_ns": u["cpu_ns"], "cpu_pct": cpu_pct, "mem": u["mem"],
+                          "disk_used": used, "disk_total": total, "disk_t": disk_t,
+                          "running": u["active"]}
 
 
 def sampler():
@@ -86,22 +122,37 @@ def sampler():
         time.sleep(5)
 
 
-def view(uid):
+def view(rec):
+    uid = rec["uid"]
+    unlimited = users.is_unlimited(rec)
+    caps = host_caps()
     with STAT_LOCK:
         st = dict(STATS.get(uid, {}))
-    mem, used = st.get("mem", 0), st.get("disk_used", 0)
-    total = st.get("disk_total") or users.DISK_MB * MB
-    cpu = st.get("cpu_pct", 0.0)
+    cpu, mem, used = st.get("cpu_pct", 0.0), st.get("mem", 0), st.get("disk_used", 0)
+    mem_cap = caps["mem"] if unlimited else runner.MEM_BYTES
+    disk_cap = caps["disk"] if unlimited else users.DISK_MB * MB
+    mem_pct = min(100.0, mem / mem_cap * 100)
+    disk_pct = min(100.0, used / disk_cap * 100) if disk_cap else 0.0
     return {
-        "cpu_pct": round(cpu, 1), "cpu_text": "%.1f%% of 0.5 core" % cpu,
-        "mem_pct": min(100.0, mem / runner.MEM_BYTES * 100),
-        "mem_text": "%.0f / 512 MB" % (mem / MB),
-        "disk_pct": min(100.0, used / total * 100) if total else 0.0,
-        "disk_text": "%.0f / %d MB" % (used / MB, total // MB),
-        "running": st.get("running", False),
+        "unlimited": unlimited, "running": st.get("running", False),
+        "cpu_pct": round(cpu, 1), "cpu_center": f"{cpu:.0f}%",
+        "cpu_detail": "of host" if unlimited else f"{cpu:.1f}% of 0.5 core",
+        "mem_pct": round(mem_pct, 1), "mem_center": f"{mem_pct:.0f}%",
+        "mem_detail": f"{fmt_size(mem)} / {'Unlimited' if unlimited else '512 MB'}",
+        "disk_pct": round(disk_pct, 1), "disk_center": f"{disk_pct:.0f}%",
+        "disk_detail": f"{fmt_size(used)} / {'Unlimited' if unlimited else fmt_size(disk_cap)}",
     }
 
 
+def plan_of(s, rec):
+    if users.is_unlimited(rec):
+        return {"username": s["user"], "role": rec["role"], "ram": "Unlimited",
+                "cpu": "Unlimited", "disk": "Unlimited", "tasks": "Unlimited"}
+    return {"username": s["user"], "role": rec["role"], "ram": "512 MB",
+            "cpu": "0.5 core", "disk": f"{users.DISK_MB} MB", "tasks": str(runner.TASKS)}
+
+
+# ---------- HTTP ----------
 class H(BaseHTTPRequestHandler):
     server_version = "TURBO"
     sys_version = ""
@@ -156,58 +207,78 @@ class H(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        path, q = url.path, parse_qs(url.query)
         nonce = secrets.token_urlsafe(16)
-        if url.path == "/login":
-            err = parse_qs(url.query).get("e", [""])[0]
-            return self.out(200, ui.login_page(err, nonce), nonce=nonce)
+        if path == "/login":
+            return self.out(200, ui.login_page(q.get("e", [""])[0], nonce,
+                                               users.settings()["signup_open"]), nonce=nonce)
+        if path == "/signup":
+            cfg = users.settings()
+            if not cfg["signup_open"]:
+                return self.out(200, ui.msg_page("အကောင့်ဖွင့်ခြင်း လောလောဆယ် ပိတ်ထားပါတယ်", nonce), nonce=nonce)
+            return self.out(200, ui.signup_page("", nonce, bool(cfg["invite_code"])), nonce=nonce)
+
         s, rec = self.current()
         if not s:
+            if path.startswith("/api/"):
+                return self.out(401, '{"ok": false, "message": "login လိုပါတယ်"}', "application/json")
             return self.go("/login")
-        if url.path == "/api/stats":
-            return self.out(200, json.dumps(view(rec["uid"])), "application/json")
-        if url.path == "/":
-            uid = rec["uid"]
-            plan = {"username": s["user"], "role": rec["role"],
-                    "ram": "%d MB" % (runner.MEM_BYTES // MB),
-                    "cpu": "%s core" % runner.CPU_CORES,
-                    "disk": "%d MB" % users.DISK_MB,
-                    "tasks": str(runner.TASKS)}
+        uid = rec["uid"]
+
+        if path == "/api/stats":
+            return self.out(200, json.dumps(view(rec)), "application/json")
+        if path == "/":
             return self.out(200, ui.dashboard(s["user"], rec["role"], rec.get("bot", {}),
                                               runner.state(uid), runner.tail_log(uid),
-                                              pop_flash(s), s["csrf"], nonce,
-                                              view(uid), plan), nonce=nonce)
-        if url.path == "/admin":
+                                              pop_flash(s), s["csrf"], nonce, view(rec),
+                                              plan_of(s, rec)), nonce=nonce)
+        if path == "/files":
+            return self.out(200, ui.files_page(runner.list_files(uid), pop_flash(s), s["csrf"],
+                                               nonce, rec["role"], s["user"]), nonce=nonce)
+        if path == "/edit":
+            name = q.get("f", [""])[0]
+            try:
+                name = runner.safe_name(name)
+                content = runner.read_file(uid, name)
+            except (runner.RunError, OSError):
+                set_flash(s, "bad", "ဖိုင်ကို မဖွင့်နိုင်ပါ")
+                return self.go("/files")
+            return self.out(200, ui.edit_page(name, content, pop_flash(s), s["csrf"], nonce,
+                                              rec["role"], runner.state(uid) == "active"), nonce=nonce)
+        if path == "/admin":
             if rec["role"] != "admin":
                 return self.out(403, ui.msg_page("ခွင့်မရှိပါ", nonce), nonce=nonce)
-            rows = [{"name": n, "role": r["role"], "state": runner.state(r["uid"]),
-                     "enabled": r.get("bot", {}).get("enabled", False)}
+            rows = [{"name": n, "role": r["role"], "state": runner.state(r["uid"])}
                     for n, r in sorted(users.list_users().items())]
-            return self.out(200, ui.admin_page(rows, s["user"], rec["role"], pop_flash(s),
-                                               s["csrf"], nonce), nonce=nonce)
+            return self.out(200, ui.admin_page(rows, users.settings(), pop_flash(s),
+                                               s["csrf"], nonce, rec["role"]), nonce=nonce)
         self.out(404, "not found", ctype="text/plain")
 
     def do_POST(self):
         path = urlparse(self.path).path
         if path == "/login":
             return self.login()
+        if path == "/signup":
+            return self.signup()
         if path == "/logout":
             with S_LOCK:
                 SESSIONS.pop(self.sid(), None)
-            return self.go("/login", extra=[("Set-Cookie",
-                           "sid=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict")])
+            return self.go("/login", extra=[("Set-Cookie", "sid=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict")])
         s, rec = self.current()
         if not s:
             if path.startswith("/api/"):
                 return self.out(401, '{"ok": false, "message": "login လိုပါတယ်"}', "application/json")
             return self.go("/login")
-        if path == "/api/upload":
-            return self.api_upload(s, rec)
-        if path == "/action":
-            return self.action(s, rec)
-        if path == "/admin/create":
-            return self.admin_create(s, rec)
-        self.out(404, "not found", ctype="text/plain")
+        routes = {"/api/upload": self.api_upload, "/action": self.action, "/save": self.save_file,
+                  "/newfile": self.new_file, "/delete": self.delete_file,
+                  "/admin/create": self.admin_create, "/admin/role": self.admin_role,
+                  "/admin/settings": self.admin_settings}
+        fn = routes.get(path)
+        if not fn:
+            return self.out(404, "not found", ctype="text/plain")
+        fn(s, rec)
 
+    # ----- auth -----
     def login(self):
         f = self.form()
         ip = self.client_address[0]
@@ -222,24 +293,55 @@ class H(BaseHTTPRequestHandler):
             return self.go("/login?e=bad")
         with S_LOCK:
             FAILS.pop(ip, None)
-        sid = new_session(f.get("user", ""))
-        self.go("/", extra=[("Set-Cookie", f"sid={sid}; Path=/; HttpOnly; Secure; "
-                                           f"SameSite=Strict; Max-Age={SESSION_TTL}")])
+        self.go("/", extra=[("Set-Cookie", cookie(new_session(f.get("user", ""))))])
+
+    def signup(self):
+        ip, now = self.client_address[0], time.time()
+        cfg = users.settings()
+        if not cfg["signup_open"]:
+            return self.out(200, ui.msg_page("အကောင့်ဖွင့်ခြင်း ပိတ်ထားပါတယ်", secrets.token_urlsafe(8)))
+        nonce = secrets.token_urlsafe(16)
+        with S_LOCK:
+            hits = [t for t in SIGNUPS.get(ip, []) if now - t < 3600]
+            hits.append(now)
+            SIGNUPS[ip] = hits
+        f = self.form()
+        need_inv = bool(cfg["invite_code"])
+        err = None
+        if len(hits) > SIGNUP_PER_HOUR:
+            err = "အကြိမ်ရေ များနေလို့ ခဏစောင့်ပါ"
+        elif need_inv and not hmac.compare_digest(f.get("invite", ""), cfg["invite_code"]):
+            err = "Invite code မှားနေပါတယ်"
+        elif f.get("pw", "") != f.get("pw2", ""):
+            err = "Password နှစ်ခု မတူပါ"
+        if not err:
+            try:
+                users.create_user(f.get("user", ""), f.get("pw", ""), "user")
+            except ValueError as e:
+                err = str(e)
+            except subprocess.CalledProcessError:
+                err = "အကောင့်ဖန်တီးမရပါ (server log ကြည့်ပါ)"
+        if err:
+            return self.out(200, ui.signup_page(err, nonce, need_inv, f.get("user", "")), nonce=nonce)
+        self.go("/", extra=[("Set-Cookie", cookie(new_session(f.get("user", ""))))])
+
+    # ----- bots -----
+    def _start(self, rec):
+        runner.start(rec["uid"], rec["sysuser"], runner.venv_py(rec["uid"]),
+                     unlimited=users.is_unlimited(rec))
 
     def api_upload(self, s, rec):
         def reply(code, ok, msg):
-            self.out(code, json.dumps({"ok": ok, "message": msg}, ensure_ascii=False),
-                     "application/json")
+            self.out(code, json.dumps({"ok": ok, "message": msg}, ensure_ascii=False), "application/json")
 
         body = self.json_body()
         if body is None:
             return reply(400, False, "request မမှန်ပါ")
-        if body.get("csrf") != s["csrf"]:
+        if not hmac.compare_digest(str(body.get("csrf", "")), s["csrf"]):
             return reply(403, False, "Session expired — refresh လုပ်ပါ")
         fname = os.path.basename(str(body.get("filename", "")))
         if not fname.endswith(".py") or len(fname) > 100:
             return reply(400, False, "`.py` ဖိုင်သာ လက်ခံပါတယ်")
-
         source = str(body.get("source", "")).encode("utf-8")
         token = str(body.get("token", "")).strip()
         chat = str(body.get("chat_id", "")).strip()
@@ -249,14 +351,13 @@ class H(BaseHTTPRequestHandler):
             return reply(400, False, str(e))
         if not token and not rec.get("bot", {}).get("has_token"):
             return reply(400, False, "Bot token ထည့်ပါ")
-
         uid, sysuser = rec["uid"], rec["sysuser"]
         with INSTALL_LOCK:
             try:
                 if token:
                     runner.write_env(uid, token, chat)
-                py = runner.prepare(uid, sysuser, source, packages)
-                runner.start(uid, sysuser, py)
+                runner.prepare(uid, sysuser, source, packages)
+                self._start(rec)
             except runner.RunError as e:
                 return reply(500, False, str(e))
         users.update_bot(s["user"], packages=packages, enabled=True,
@@ -265,9 +366,9 @@ class H(BaseHTTPRequestHandler):
 
     def action(self, s, rec):
         f = self.form()
-        if f.get("csrf") != s["csrf"]:
+        if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
             return self.out(403, "CSRF", ctype="text/plain")
-        act, uid, sysuser = f.get("act", ""), rec["uid"], rec["sysuser"]
+        act, uid = f.get("act", ""), rec["uid"]
         with INSTALL_LOCK:
             try:
                 if act == "stop":
@@ -278,7 +379,7 @@ class H(BaseHTTPRequestHandler):
                     if not runner.ready(uid):
                         set_flash(s, "bad", "Bot ဖိုင် သို့မဟုတ် token မရှိသေးပါ — အရင်တင်ပါ")
                     else:
-                        runner.start(uid, sysuser, runner.venv_py(uid))
+                        self._start(rec)
                         users.update_bot(s["user"], enabled=True)
                         set_flash(s, "ok", "Run လိုက်ပါပြီ")
                 else:
@@ -287,9 +388,73 @@ class H(BaseHTTPRequestHandler):
                 set_flash(s, "bad", str(e))
         self.go("/")
 
+    # ----- files -----
+    def save_file(self, s, rec):
+        f = self.form()
+        if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "CSRF", ctype="text/plain")
+        name = ""
+        try:
+            name = runner.safe_name(f.get("name", ""))
+            data = f.get("content", "").replace("\r\n", "\n").encode("utf-8")
+            if len(data) > scanner.MAX_BYTES:
+                raise runner.RunError("ဖိုင် 256 KB ထက်ကြီးနေတယ်")
+            restarted = False
+            uid, sysuser = rec["uid"], rec["sysuser"]
+            with INSTALL_LOCK:
+                if name.endswith(".py"):
+                    packages = scanner.scan(data, ALLOWED)
+                    if name == "bot.py":
+                        runner.prepare(uid, sysuser, data, packages)
+                        users.update_bot(s["user"], packages=packages)
+                        if runner.state(uid) == "active":
+                            self._start(rec)
+                            restarted = True
+                    else:
+                        runner.write_file(uid, sysuser, name, data)
+                        if packages:
+                            runner.install(uid, sysuser, packages)
+                else:
+                    runner.write_file(uid, sysuser, name, data)
+            set_flash(s, "ok", "သိမ်းပြီးပါပြီ" + (" · bot ပြန် run ပြီးပါပြီ" if restarted else ""))
+        except (scanner.ScanError, runner.RunError) as e:
+            set_flash(s, "bad", str(e))
+        except OSError:
+            set_flash(s, "bad", "သိမ်းလို့ မရပါ")
+        self.go("/edit?f=" + quote(name) if name else "/files")
+
+    def new_file(self, s, rec):
+        f = self.form()
+        if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "CSRF", ctype="text/plain")
+        try:
+            name = runner.safe_name(f.get("name", ""))
+            if runner.exists(rec["uid"], name):
+                raise runner.RunError("ဖိုင်နာမည် ရှိပြီးသား")
+            runner.write_file(rec["uid"], rec["sysuser"], name, b"")
+            return self.go("/edit?f=" + quote(name))
+        except (runner.RunError, OSError) as e:
+            set_flash(s, "bad", str(e) if isinstance(e, runner.RunError) else "ဖန်တီးမရပါ")
+        self.go("/files")
+
+    def delete_file(self, s, rec):
+        f = self.form()
+        if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "CSRF", ctype="text/plain")
+        try:
+            name = runner.safe_name(f.get("name", ""))
+            if f.get("confirm", "") != name:
+                raise runner.RunError("အတည်ပြုစာသား မတူပါ")
+            runner.delete_file(rec["uid"], name)
+            set_flash(s, "ok", f"{name} ကို ဖျက်ပြီးပါပြီ")
+        except (runner.RunError, OSError) as e:
+            set_flash(s, "bad", str(e) if isinstance(e, runner.RunError) else "ဖျက်မရပါ")
+        self.go("/files")
+
+    # ----- admin -----
     def admin_create(self, s, rec):
         f = self.form()
-        if rec["role"] != "admin" or f.get("csrf") != s["csrf"]:
+        if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
             return self.out(403, "forbidden", ctype="text/plain")
         try:
             users.create_user(f.get("user", ""), f.get("pw", ""), f.get("role", "user"))
@@ -297,7 +462,27 @@ class H(BaseHTTPRequestHandler):
         except ValueError as e:
             set_flash(s, "bad", str(e))
         except subprocess.CalledProcessError:
-            set_flash(s, "bad", "User ဖန်တီးမရပါ (useradd / mount ကို စစ်ပါ)")
+            set_flash(s, "bad", "User ဖန်တီးမရပါ (log ကြည့်ပါ)")
+        self.go("/admin")
+
+    def admin_role(self, s, rec):
+        f = self.form()
+        if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "forbidden", ctype="text/plain")
+        try:
+            users.set_role(f.get("user", ""), f.get("role", "user"), s["user"])
+            set_flash(s, "ok", "Role ပြောင်းပြီးပါပြီ (admin ဖြစ်သွားရင် bot ကို ပြန် Start လုပ်ပါ)")
+        except (ValueError, subprocess.CalledProcessError) as e:
+            set_flash(s, "bad", str(e) if isinstance(e, ValueError) else "ပြောင်းမရပါ (log ကြည့်ပါ)")
+        self.go("/admin")
+
+    def admin_settings(self, s, rec):
+        f = self.form()
+        if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "forbidden", ctype="text/plain")
+        users.save_settings(signup_open=f.get("signup_open") == "1",
+                            invite_code=f.get("invite_code", "").strip())
+        set_flash(s, "ok", "Settings သိမ်းပြီးပါပြီ")
         self.go("/admin")
 
 

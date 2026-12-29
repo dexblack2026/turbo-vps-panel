@@ -11,12 +11,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("VPSPANEL_PORT", "8787"))
 SESSION_TTL = 8 * 3600
 MAX_FAILS, LOCK_SECS = 5, 300
-SIGNUP_PER_HOUR = 5
 MAX_BODY = 400_000
 MB = 1024 * 1024
 ALLOWED = scanner.load_allowlist(os.path.join(HERE, "allowed_packages.txt"))
 
-SESSIONS, FAILS, SIGNUPS = {}, {}, {}
+SESSIONS, FAILS = {}, {}
 S_LOCK = threading.Lock()
 INSTALL_LOCK = threading.Lock()
 STATS, STAT_LOCK = {}, threading.Lock()
@@ -118,6 +117,17 @@ def sampler():
         time.sleep(5)
 
 
+def server_info():
+    now = time.gmtime(time.time() + 6.5 * 3600)  # Myanmar time (UTC+6:30)
+    try:
+        with open("/proc/uptime") as f:
+            sec = int(float(f.read().split()[0]))
+    except OSError:
+        sec = 0
+    return {"server_time": time.strftime("%Y-%m-%d %H:%M", now),
+            "server_up": f"{sec // 86400}d {sec % 86400 // 3600}h {sec % 3600 // 60}m"}
+
+
 def view(rec):
     uid = rec["uid"]
     unlimited = users.is_unlimited(rec)
@@ -130,6 +140,7 @@ def view(rec):
     mem_pct = min(100.0, mem / mem_cap * 100)
     disk_pct = min(100.0, used / disk_cap * 100) if disk_cap else 0.0
     return {
+        **server_info(), "notice": users.settings()["notice"],
         "unlimited": unlimited, "running": st.get("running", False),
         "cpu_pct": round(cpu, 1), "cpu_center": f"{cpu:.0f}%",
         "cpu_detail": "of host" if unlimited else f"{cpu:.1f}% of 0.5 core",
@@ -271,7 +282,8 @@ class H(BaseHTTPRequestHandler):
                   "/newfile": self.new_file, "/delete": self.delete_file,
                   "/admin/create": self.admin_create, "/admin/role": self.admin_role,
                   "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs,
-                  "/admin/manage": self.admin_manage}
+                  "/admin/manage": self.admin_manage,
+                  "/admin/notice": self.admin_notice}
         fn = routes.get(path)
         if not fn:
             return self.out(404, "not found", ctype="text/plain")
@@ -280,7 +292,7 @@ class H(BaseHTTPRequestHandler):
     # ----- auth -----
     def login(self):
         f = self.form()
-        ip = self.client_address[0]
+        ip = self.headers.get("CF-Connecting-IP") or self.client_address[0]
         with S_LOCK:
             fails, locked = FAILS.get(ip, (0, 0))
         if locked > time.time():
@@ -295,21 +307,14 @@ class H(BaseHTTPRequestHandler):
         self.go("/", extra=[("Set-Cookie", cookie(new_session(f.get("user", ""))))])
 
     def signup(self):
-        ip, now = self.client_address[0], time.time()
         cfg = users.settings()
         if not cfg["signup_open"]:
             return self.out(200, ui.msg_page("အကောင့်ဖွင့်ခြင်း ပိတ်ထားပါတယ်", secrets.token_urlsafe(8)))
         nonce = secrets.token_urlsafe(16)
-        with S_LOCK:
-            hits = [t for t in SIGNUPS.get(ip, []) if now - t < 3600]
-            hits.append(now)
-            SIGNUPS[ip] = hits
         f = self.form()
         need_inv = bool(cfg["invite_code"])
         err = None
-        if len(hits) > SIGNUP_PER_HOUR:
-            err = "အကြိမ်ရေ များနေလို့ ခဏစောင့်ပါ"
-        elif need_inv and not hmac.compare_digest(f.get("invite", ""), cfg["invite_code"]):
+        if need_inv and not hmac.compare_digest(f.get("invite", ""), cfg["invite_code"]):
             err = "Invite code မှားနေပါတယ်"
         elif f.get("pw", "") != f.get("pw2", ""):
             err = "Password နှစ်ခု မတူပါ"
@@ -516,6 +521,14 @@ class H(BaseHTTPRequestHandler):
             set_flash(s, "ok", f"{name}: {act} ပြီးပါပြီ")
         except (ValueError, OSError, subprocess.CalledProcessError):
             set_flash(s, "bad", "မအောင်မြင်ပါ (log ကြည့်ပါ)")
+        self.go("/admin")
+
+    def admin_notice(self, s, rec):
+        f = self.form()
+        if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "forbidden", ctype="text/plain")
+        users.save_settings(notice=f.get("notice", "").strip()[:1000])
+        set_flash(s, "ok", "အသိပေးစာ သိမ်းပြီးပါပြီ")
         self.go("/admin")
 
     def admin_settings(self, s, rec):

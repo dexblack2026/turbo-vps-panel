@@ -265,8 +265,12 @@ def dashboard(user, role, bot, state, logs, flash, csrf, nonce, v, plan):
              + ring("mem", "RAM", "mem", v["mem_pct"], v["mem_center"], v["mem_detail"])
              + ring("disk", "Disk", "disk", v["disk_pct"], v["disk_center"], v["disk_detail"])
              + "</div></div>")
-    logs_html = ("<div class=eyebrow>Logs</div><div class=card><pre class=log>%s</pre></div>"
-                 % esc("\n".join(logs) or "(log မရှိသေး)"))
+    logs_html = ("<div class=eyebrow>Logs</div><div class=card>"
+                 "<div class=row style='margin-bottom:10px'><span class=mut>နောက်ဆုံး log</span>"
+                 "<span class=spacer></span>"
+                 "<form method=post action=/logs/clear><input type=hidden name=csrf value='%s'>"
+                 "<button class='btn sm'>🧹 Clear logs</button></form></div>"
+                 "<pre class=log>%s</pre></div>") % (esc(csrf), esc("\n".join(logs) or "(log မရှိသေး)"))
     plan_html = ("<div class=eyebrow>Plan</div><div class=card>"
                  + kv("Username", plan["username"]) + kv("Role", plan["role"])
                  + kv("RAM", plan["ram"]) + kv("CPU", plan["cpu"])

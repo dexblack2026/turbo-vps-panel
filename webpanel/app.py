@@ -85,19 +85,15 @@ def host_caps():
 def sample_once():
     now = time.time()
     caps = host_caps()
+    usage = runner.all_usage()
     for rec in users.list_users().values():
         uid = rec["uid"]
         unlimited = users.is_unlimited(rec)
-        u = runner.usage(uid)
+        u = usage.get(uid, {"mem": 0, "cores": 0.0})
         with STAT_LOCK:
             prev = dict(STATS.get(uid, {}))
-        cpu_pct = 0.0
-        if prev.get("t") and u["cpu_ns"] > 0 and u["cpu_ns"] >= prev.get("cpu_ns", 0):
-            dt = now - prev["t"]
-            if dt > 0:
-                cores = (u["cpu_ns"] - prev["cpu_ns"]) / 1e9 / dt
-                cap = caps["cores"] if unlimited else runner.CPU_CORES
-                cpu_pct = min(100.0, cores / cap * 100)
+        cap = caps["cores"] if unlimited else runner.CPU_CORES
+        cpu_pct = min(100.0, u["cores"] / cap * 100)
         if unlimited:
             if now - prev.get("disk_t", 0) >= 60:
                 used, disk_t = runner.disk_used(uid), now
@@ -108,9 +104,9 @@ def sample_once():
             dk = runner.disk(uid)
             used, total, disk_t = dk["used"], dk["total"], now
         with STAT_LOCK:
-            STATS[uid] = {"t": now, "cpu_ns": u["cpu_ns"], "cpu_pct": cpu_pct, "mem": u["mem"],
+            STATS[uid] = {"cpu_pct": cpu_pct, "mem": u["mem"],
                           "disk_used": used, "disk_total": total, "disk_t": disk_t,
-                          "running": u["active"]}
+                          "running": runner.state(uid) == "active"}
 
 
 def sampler():

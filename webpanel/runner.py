@@ -1,7 +1,7 @@
 """Docker runner: each user's bot runs in its own container.
 user  → --memory 512m --cpus 0.5 --pids-limit 64, 1 GB own disk
 admin → no limits, plain folder"""
-import os, re, shutil, subprocess
+import os, pwd, re, shutil, subprocess
 import users
 
 PANEL_VERSION = "3.1.0"
@@ -65,14 +65,17 @@ def exists(uid, name):
 
 
 def read_file(uid, name):
-    with open(_path(uid, name), encoding="utf-8", errors="replace") as f:
+    fd = os.open(_path(uid, name), os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, encoding="utf-8", errors="replace") as f:
         return f.read()
 
 
 def write_file(uid, sysuser, name, data: bytes):
     p = _path(uid, name)
     tmp = p + ".tmp"
-    with open(tmp, "wb") as f:
+    if os.path.lexists(tmp):
+        os.remove(tmp)
+    with open(tmp, "xb") as f:
         f.write(data)
     os.chmod(tmp, 0o600)
     shutil.chown(tmp, user=sysuser, group=sysuser)
@@ -134,6 +137,11 @@ def _tail(path, n=3):
         return ""
 
 
+def _as_user(sysuser):
+    p = pwd.getpwnam(sysuser)
+    return ["--user", f"{p.pw_uid}:{p.pw_gid}", "-e", "HOME=/tmp"]
+
+
 # ---------- install (auto pip into user's disk, inside a throwaway container) ----------
 def install(uid, sysuser, packages, unlimited=False):
     if not packages:
@@ -144,11 +152,11 @@ def install(uid, sysuser, packages, unlimited=False):
     with open(install_log(uid), "ab") as log:
         log.write(b"\n--- install ---\n")
         log.flush()
-        r = _docker(["run", "--rm", *_limits(unlimited),
+        r = _docker(["run", "--rm", *_as_user(sysuser), *_limits(unlimited),
                      "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                      "-v", f"{d}:/app", "-w", "/app", IMAGE,
                      "pip", "install", "--no-cache-dir", "--disable-pip-version-check",
-                     "--only-binary=:all:", "--target", "/app/.pylib", *packages],
+                     "--only-binary=:all:", "--upgrade", "--target", "/app/.pylib", *packages],
                     timeout=900, log=log)
     if r.returncode != 0:
         raise RunError("Install မအောင်မြင်ပါ: " + _tail(install_log(uid)))
@@ -161,14 +169,17 @@ def prepare(uid, sysuser, source: bytes, packages, unlimited=False):
 
 
 # ---------- run / stop / state ----------
-def start(uid, sysuser=None, py=None, unlimited=False):
+def start(uid, sysuser, py=None, unlimited=False):
     if not ready(uid):
         raise RunError("Bot ဖိုင် သို့မဟုတ် token မရှိသေးပါ")
     ensure_image()
     stop(uid)
     d = users.user_dir(uid)
     os.makedirs(log_dir(uid), exist_ok=True)
-    cmd = ["run", "-d", "--name", unit(uid), "--restart", "unless-stopped",
+    # only the log file belongs to the bot; its folder stays root-owned
+    open(log_file(uid), "a").close()
+    shutil.chown(log_file(uid), user=sysuser, group=sysuser)
+    cmd = ["run", "-d", *_as_user(sysuser), "--name", unit(uid), "--restart", "unless-stopped",
            "--env-file", env_file(uid),
            "-e", "PYTHONUNBUFFERED=1", "-e", "PYTHONPATH=/app/.pylib",
            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",

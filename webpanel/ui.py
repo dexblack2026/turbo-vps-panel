@@ -336,7 +336,7 @@ def admin_page(rows, cfg, flash, csrf, nonce, role):
         "<input type=hidden name=user value='%s'>"
         "<select name=role style='width:auto;margin:0'>%s</select>"
         "<button class='btn sm'>Set</button></form></td></tr>" % (
-            esc(r["name"]), esc(r["role"]), esc(r["role"]),
+            esc(r["name"]) + (" 🚫" if r["banned"] else ""), esc(r["role"]), esc(r["role"]),
             "<span class='pill %s'><i></i>%s</span>" % ("ok" if r["state"] == "active" else "bad", esc(r["state"])),
             esc(csrf), esc(r["name"]),
             "".join("<option value=%s%s>%s</option>" % (o, " selected" if o == r["role"] else "", o)
@@ -357,8 +357,19 @@ def admin_page(rows, cfg, flash, csrf, nonce, role):
               "<label>Role</label><select name=role><option value=user>user</option>"
               "<option value=developer>developer</option><option value=admin>admin (unlimited)</option></select>"
               "<div class=btns><button class='btn pri'>ဖန်တီးမယ်</button></div></form></div>") % esc(csrf)
+    opts = "".join("<option value='%s'>%s%s</option>" % (esc(r["name"]), esc(r["name"]), " (banned)" if r["banned"] else "")
+                   for r in rows if r["role"] != "admin")
+    manage = ("<div class=eyebrow>အကောင့် စီမံရန်</div><div class=card>"
+              "<form method=post action=/admin/manage><input type=hidden name=csrf value='%s'>"
+              "<label>User</label><select name=user required>%s</select>"
+              "<label class=chk><input type=checkbox name=confirm value=1 required> သေချာပါတယ် (ဖျက်ရင် ပြန်မရပါ)</label>"
+              "<div class=btns><button class=btn name=act value=stop>⏹ Bot ပိတ်</button>"
+              "<button class='btn dng' name=act value=ban>🚫 Ban</button>"
+              "<button class=btn name=act value=unban>Unban</button>"
+              "<button class='btn dng' name=act value=clear>🧹 Data ရှင်း</button>"
+              "<button class='btn dng' name=act value=delete>🗑 Account ဖျက်</button></div></form></div>") % (esc(csrf), opts)
     body = (_flash(flash) + "<h1>Admin</h1><p class=sub>အကောင့်များ၊ role နှင့် signup ဆက်တင်</p>"
-            "<div class=grid2><div><div class=eyebrow>Users</div><div class=card>" + table + "</div></div>"
+            "<div class=grid2><div><div class=eyebrow>Users</div><div class=card>" + table + "</div>" + manage + "</div>"
             "<div>" + settings_card + create + "</div></div>")
     return layout("TURBO · Admin", body, nonce, nav(role, "admin", csrf))
 

@@ -1,116 +1,189 @@
-"""HTML/CSS/JS only. Logic မပါ။ UI ပြင်ချင်ရင် ဒီဖိုင်ကိုသာ ပြင်ပါ။"""
+"""UI only (HTML / CSS / JS). ဒီဖိုင်ကိုပြင်ရင် design ပြောင်းမယ်။ Logic မပါ။"""
 import html
 
 CHANNEL = "https://t.me/arsar2027"
+C = 326.73          # ring circumference (r=52)
 
 
 def esc(s):
     return html.escape(str(s), quote=True)
 
 
-CSS = """
-:root{color-scheme:dark;--bg:#070b14;--card:#0d1424;--line:#1c2840;--txt:#e8eefc;--mut:#8796b4;--a1:#22d3ee;--a2:#8b5cf6;--ok:#34d399;--bad:#f87171;--warn:#fbbf24}
+CSS = r"""
+:root{color-scheme:dark;--bg:#05070d;--panel:rgba(255,255,255,.045);--line:rgba(255,255,255,.09);
+--txt:#eef2ff;--mut:#8b96b3;--c1:#22d3ee;--c2:#8b5cf6;--c3:#f472b6;--ok:#34d399;--bad:#fb7185}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--txt);min-height:100vh;
-background:radial-gradient(900px 480px at 90% -10%,rgba(139,92,246,.2),transparent 60%),var(--bg)}
-main{max-width:860px;margin:0 auto;padding:16px 14px 20px}
-.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
-.logo{font-weight:900;letter-spacing:.2em;font-size:22px;background:linear-gradient(90deg,var(--a1),var(--a2));-webkit-background-clip:text;background-clip:text;color:transparent}
-nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-nav a{color:var(--mut);text-decoration:none;padding:6px 12px;border-radius:999px;font-weight:600;font-size:14px}
-nav a.on{color:#fff;background:rgba(139,92,246,.22)}
-nav a.dev{color:var(--a1);border:1px solid rgba(34,211,238,.35)}
-h1{font-size:20px;margin:14px 0 4px}
-h2{font-size:12px;color:var(--mut);letter-spacing:.14em;text-transform:uppercase;margin:22px 0 8px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin:10px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
-.tl{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.12em}
-.tv{font-size:18px;font-weight:700;margin-top:4px}
-.ts{color:var(--mut);font-size:12px;margin-top:2px}
-.bar{height:8px;background:#17213a;border-radius:99px;overflow:hidden;margin:10px 0 6px}
-.bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--a1),var(--a2));transition:width .6s}
-.kv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+body{margin:0;min-height:100vh;color:var(--txt);background:var(--bg);
+font:15px/1.6 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+background-image:radial-gradient(1000px 600px at 8% -12%,rgba(139,92,246,.24),transparent 60%),
+radial-gradient(800px 500px at 100% 0%,rgba(34,211,238,.14),transparent 60%);background-attachment:fixed}
+input[type=hidden]{display:none}
+.wrap{max-width:1180px;margin:0 auto;padding:18px 16px 28px}
+header.bar{position:sticky;top:0;z-index:5;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+background:rgba(5,7,13,.65);border-bottom:1px solid var(--line)}
+.bar-in{max-width:1180px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.22em;font-size:16px}
+.mark{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#06101c;font-size:16px;
+background:linear-gradient(135deg,var(--c1),var(--c2) 60%,var(--c3));box-shadow:0 6px 24px rgba(139,92,246,.35)}
+nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+nav a{color:var(--mut);text-decoration:none;padding:7px 13px;border-radius:999px;font-weight:600;font-size:14px;transition:.2s}
+nav a:hover{color:var(--txt);background:rgba(255,255,255,.05)}
+nav a.on{color:#fff;background:linear-gradient(90deg,rgba(34,211,238,.18),rgba(139,92,246,.24));box-shadow:inset 0 0 0 1px rgba(139,92,246,.4)}
+nav a.dev{color:var(--c1);border:1px solid rgba(34,211,238,.35)}
+.logout{margin:0}
+h1{font-size:24px;margin:8px 0 2px;letter-spacing:-.01em}
+.sub{color:var(--mut);margin:0 0 14px}
+.eyebrow{font-size:11px;color:var(--mut);letter-spacing:.18em;text-transform:uppercase;margin:24px 0 10px;font-weight:700}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;
+backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 10px 40px rgba(0,0,0,.28)}
+.grid2{display:grid;gap:16px}
+@media(min-width:900px){.grid2{grid-template-columns:1.2fr .8fr;align-items:start}}
+.rings{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ring{text-align:center;padding:6px 2px}
+.gauge{position:relative;width:118px;height:118px;margin:0 auto}
+.gauge svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.gauge .trk{fill:none;stroke:rgba(255,255,255,.07);stroke-width:10}
+.gauge .val{fill:none;stroke-width:10;stroke-linecap:round;transition:stroke-dashoffset .9s ease;filter:drop-shadow(0 0 6px currentColor)}
+.ring.cpu .val{stroke:var(--c1);color:var(--c1)}
+.ring.mem .val{stroke:var(--c2);color:var(--c2)}
+.ring.disk .val{stroke:var(--c3);color:var(--c3)}
+.gauge .c{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.gauge .c b{font-size:20px;font-weight:800;letter-spacing:-.01em}
+.ring .lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);margin-top:10px;font-weight:700}
+.ring .sm{font-size:12px;color:var(--mut);margin-top:2px;min-height:18px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:14px}
 .kv:last-child{border:0}
-.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line)}
-.pill.ok{color:var(--ok);border-color:rgba(52,211,153,.4)}
-.pill.bad{color:var(--bad);border-color:rgba(248,113,113,.4)}
-input,select{font:inherit;width:100%;padding:10px 12px;margin:4px 0 12px;border-radius:10px;border:1px solid var(--line);background:#0a1020;color:var(--txt)}
-label{display:block;font-size:13px;color:var(--mut);font-weight:600}
-button{font:inherit;font-weight:600;padding:9px 16px;border-radius:10px;border:1px solid var(--line);background:#16203a;color:var(--txt);cursor:pointer}
-button:disabled{opacity:.5;cursor:wait}
-.pri{border:0;color:#06101c;background:linear-gradient(90deg,var(--a1),var(--a2))}
-.dng{background:#3a1620;color:#fecaca;border-color:#7a2a38}
-.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.kv span{color:var(--mut)}
+.kv b{font-weight:600;text-align:right}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;
+background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--mut)}
+.pill i{width:7px;height:7px;border-radius:50%;background:var(--mut)}
+.pill.ok{color:var(--ok);border-color:rgba(52,211,153,.35)}
+.pill.ok i{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.pill.bad{color:var(--bad);border-color:rgba(251,113,133,.35)}
+.pill.bad i{background:var(--bad)}
+.tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.06);color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.tag.admin{color:var(--c3)} .tag.user{color:var(--c1)} .tag.developer{color:var(--c2)}
+.btn{font:inherit;font-weight:700;font-size:14px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);
+background:rgba(255,255,255,.05);color:var(--txt);cursor:pointer;transition:.2s;text-decoration:none;display:inline-block}
+.btn:hover{background:rgba(255,255,255,.09)}
+.btn.pri{border:0;color:#06101c;background:linear-gradient(90deg,var(--c1),var(--c2));box-shadow:0 8px 24px rgba(34,211,238,.22)}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.dng{color:#fecdd3;background:rgba(251,113,133,.12);border-color:rgba(251,113,133,.3)}
+.btn.sm{padding:7px 12px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:wait}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 form{margin:0}
-.flash{padding:10px 14px;border-radius:12px;border:1px solid;margin:12px 0;font-weight:600}
-.flash.ok{color:var(--ok);border-color:rgba(52,211,153,.4)}
-.flash.bad{color:var(--bad);border-color:rgba(248,113,113,.4)}
-pre{white-space:pre-wrap;word-break:break-all;background:#060a14;border:1px solid var(--line);padding:12px;border-radius:12px;font-size:12px;max-height:50vh;overflow:auto}
-table{width:100%;border-collapse:collapse}
-td,th{text-align:left;padding:8px;border-bottom:1px solid var(--line);font-size:14px}
+input,select,textarea{font:inherit;width:100%;padding:11px 13px;margin:6px 0 14px;border-radius:12px;border:1px solid var(--line);
+background:rgba(3,5,10,.6);color:var(--txt);outline:none;transition:.2s}
+input:focus,select:focus,textarea:focus{border-color:rgba(139,92,246,.6);box-shadow:0 0 0 3px rgba(139,92,246,.15)}
+label{display:block;font-size:12px;color:var(--mut);font-weight:700;letter-spacing:.04em}
+.chk{display:flex;align-items:center;gap:10px;font-size:14px;margin:6px 0 14px}
+.chk input{width:auto;margin:0}
+textarea.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;min-height:60vh;line-height:1.55;white-space:pre;tab-size:4;margin-top:0}
+pre.log{white-space:pre-wrap;word-break:break-word;background:rgba(3,5,10,.7);border:1px solid var(--line);padding:14px;border-radius:14px;
+font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;max-height:44vh;overflow:auto;color:#c7d2fe;margin:0}
+.flash{padding:12px 15px;border-radius:14px;border:1px solid;margin:0 0 14px;font-weight:600;font-size:14px}
+.flash.ok{color:var(--ok);border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.07)}
+.flash.bad{color:var(--bad);border-color:rgba(251,113,133,.35);background:rgba(251,113,133,.07)}
+.tbl{width:100%;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--mut);text-align:left;padding:10px 8px;border-bottom:1px solid var(--line)}
+td{padding:12px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border:0}
 .mut{color:var(--mut)}
-.auth{margin:12vh auto;max-width:380px}
-.foot{margin-top:28px;text-align:center;color:var(--mut);font-size:13px}
-.foot a{color:var(--a1);font-weight:700;text-decoration:none}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.spacer{flex:1}
+.auth{min-height:84vh;display:grid;place-items:center}
+.auth .card{width:100%;max-width:400px;padding:30px}
+.auth .brand{justify-content:center;margin-bottom:6px}
+.auth .sub{text-align:center}
+.auth .sep{height:1px;background:var(--line);margin:18px 0}
+.auth .lnk{text-align:center;font-size:14px;color:var(--mut)}
+.auth .lnk a,.link{color:var(--c1);font-weight:700;text-decoration:none}
+.foot{margin-top:34px;text-align:center;color:var(--mut);font-size:13px}
+.foot a{color:var(--c1);font-weight:700;text-decoration:none}
+@media(max-width:560px){.gauge{width:98px;height:98px}.gauge .c b{font-size:17px}.ring .lbl{font-size:10px}h1{font-size:21px}}
 """
 
-JS = """
+JS = r"""
 (function () {
   var btn = document.getElementById('up');
-  if (!btn) return;
-  var out = document.getElementById('msg');
-  btn.addEventListener('click', async function () {
-    var f = document.getElementById('file').files[0];
-    if (!f) { out.textContent = '.py ဖိုင် ရွေးပါ'; return; }
-    btn.disabled = true;
-    out.textContent = 'စစ်ဆေးပြီး install လုပ်နေပါတယ်… ခဏစောင့်ပါ';
-    try {
-      var body = {
-        csrf: document.getElementById('csrf').value,
-        filename: f.name,
-        source: await f.text(),
-        token: document.getElementById('token').value,
-        chat_id: document.getElementById('chat').value
-      };
-      var r = await fetch('/api/upload', {method: 'POST',
-        headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-      var j = await r.json();
-      out.textContent = j.message;
-      if (j.ok) setTimeout(function () { location.reload(); }, 1000);
-    } catch (e) {
-      out.textContent = 'Error: ' + e;
-    } finally {
-      btn.disabled = false;
-    }
-  });
+  if (btn) {
+    var out = document.getElementById('msg');
+    btn.addEventListener('click', async function () {
+      var f = document.getElementById('file').files[0];
+      if (!f) { out.textContent = '.py ဖိုင် ရွေးပါ'; return; }
+      btn.disabled = true;
+      out.textContent = 'စစ်ဆေးပြီး install လုပ်နေပါတယ်… ခဏစောင့်ပါ';
+      try {
+        var body = {
+          csrf: document.getElementById('csrf').value,
+          filename: f.name,
+          source: await f.text(),
+          token: document.getElementById('token').value,
+          chat_id: document.getElementById('chat').value
+        };
+        var r = await fetch('/api/upload', {method: 'POST',
+          headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+        var j = await r.json();
+        out.textContent = j.message;
+        if (j.ok) setTimeout(function () { location.reload(); }, 1000);
+      } catch (e) {
+        out.textContent = 'Error: ' + e;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
 })();
 (function () {
-  function set(k, pct, text) {
-    var b = document.getElementById(k + '-b'), v = document.getElementById(k + '-v');
-    if (b) b.style.width = Math.min(100, Math.max(0, pct)) + '%';
-    if (v) v.textContent = text;
+  var C = 326.73;
+  function ring(k, pct, center, detail) {
+    var r = document.getElementById(k + '-r');
+    if (r) r.style.strokeDashoffset = C * (1 - Math.min(100, Math.max(0, pct)) / 100);
+    var p = document.getElementById(k + '-p'); if (p) p.textContent = center;
+    var d = document.getElementById(k + '-d'); if (d) d.textContent = detail;
   }
   function tick() {
     fetch('/api/stats', {cache: 'no-store'}).then(function (r) { return r.json(); }).then(function (d) {
-      set('cpu', d.cpu_pct, d.cpu_text);
-      set('mem', d.mem_pct, d.mem_text);
-      set('disk', d.disk_pct, d.disk_text);
+      ring('cpu', d.cpu_pct, d.cpu_center, d.cpu_detail);
+      ring('mem', d.mem_pct, d.mem_center, d.mem_detail);
+      ring('disk', d.disk_pct, d.disk_center, d.disk_detail);
     }).catch(function () {});
   }
-  if (document.getElementById('cpu-b')) { tick(); setInterval(tick, 5000); }
+  if (document.getElementById('cpu-r')) { tick(); setInterval(tick, 5000); }
 })();
 """
 
 
-def page(title, body, nonce):
-    foot = ("<div class=foot>Developer · <a href='%s' target=_blank rel=noopener>TURBO</a>"
-            " · t.me/arsar2027</div>") % CHANNEL
+def layout(title, content, nonce, nav=""):
+    foot = ('<div class=foot>Developer · <a href="%s" target=_blank rel=noopener>TURBO</a>'
+            ' · t.me/arsar2027</div>') % CHANNEL
+    header = ("<header class=bar><div class=bar-in>%s</div></header>" % nav) if nav else ""
     return ("<!doctype html><html lang=my><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'>"
             "<meta name=robots content='noindex,nofollow'>"
-            "<title>" + esc(title) + "</title><style>" + CSS + "</style></head>"
-            "<body><main>" + body + foot + "</main><script nonce='" + nonce + "'>" + JS + "</script></body></html>")
+            "<title>" + esc(title) + "</title><style>" + CSS + "</style></head><body>"
+            + header + "<main class=wrap>" + content + foot + "</main>"
+            "<script nonce='" + nonce + "'>" + JS + "</script></body></html>")
+
+
+def _brand():
+    return "<div class=brand><span class=mark>⚡</span>TURBO</div>"
+
+
+def nav(role, active, csrf):
+    links = [("/", "Dashboard", "dash"), ("/files", "Files", "files")]
+    if role == "admin":
+        links.append(("/admin", "Admin", "admin"))
+    items = "".join("<a href='%s'%s>%s</a>" % (h, " class=on" if k == active else "", n)
+                    for h, n, k in links)
+    dev = "<a class=dev href='%s' target=_blank rel=noopener>Developer TURBO</a>" % CHANNEL
+    logout = ("<form class=logout method=post action=/logout>"
+              "<input type=hidden name=csrf value='%s'>"
+              "<button class='btn sm'>Logout</button></form>") % esc(csrf)
+    return "<div class=brand><span class=mark>⚡</span>TURBO</div><nav>" + items + dev + logout + "</nav>"
 
 
 def _flash(f):
@@ -119,43 +192,60 @@ def _flash(f):
     return "<div class='flash %s'>%s</div>" % (esc(f[0]), esc(f[1]))
 
 
-def _nav(role, active, csrf):
-    links = [("/", "Dashboard", "dash")]
-    if role == "admin":
-        links.append(("/admin", "Admin", "admin"))
-    items = "".join("<a href='%s'%s>%s</a>" % (h, " class=on" if k == active else "", n)
-                    for h, n, k in links)
-    dev = "<a class=dev href='%s' target=_blank rel=noopener>Developer TURBO</a>" % CHANNEL
-    logout = ("<form method=post action=/logout><input type=hidden name=csrf value='%s'>"
-              "<button>Logout</button></form>") % esc(csrf)
-    return "<div class=top><div class=logo>⚡ TURBO</div><nav>" + items + dev + logout + "</nav></div>"
-
-
-def tile(key, label, pct, text, sub):
-    return ("<div class=tile><div class=tl>%s</div><div class=tv id='%s-v'>%s</div>"
-            "<div class=bar><i id='%s-b' style='width:%d%%'></i></div>"
-            "<div class=ts>%s</div></div>") % (
-        esc(label), key, esc(text), key, int(min(100, max(0, pct))), esc(sub))
+def ring(key, label, cls, pct, center, detail):
+    off = C * (1 - min(100, max(0, pct)) / 100)
+    return ('<div class="ring %s"><div class=gauge><svg viewBox="0 0 120 120">'
+            '<circle class=trk cx=60 cy=60 r=52></circle>'
+            '<circle class=val id="%s-r" cx=60 cy=60 r=52 stroke-dasharray="%s" stroke-dashoffset="%.1f"></circle>'
+            '</svg><div class=c><b id="%s-p">%s</b></div></div>'
+            '<div class=lbl>%s</div><div class=sm id="%s-d">%s</div></div>') % (
+        cls, key, C, off, key, esc(center), esc(label), key, esc(detail))
 
 
 def kv(k, v):
-    return "<div class=kv><span class=mut>%s</span><b>%s</b></div>" % (esc(k), esc(v))
+    return "<div class=kv><span>%s</span><b>%s</b></div>" % (esc(k), esc(v))
+
+
+def _size(b):
+    return "%.1f KB" % (b / 1024) if b < 1048576 else "%.1f MB" % (b / 1048576)
 
 
 MSG = {"bad": "Username / password မှားနေပါတယ်",
        "locked": "ကြိုးစားမှု များနေလို့ ၅ မိနစ် ခဏစောင့်ပါ"}
 
 
-def login_page(err, nonce):
+def login_page(err, nonce, signup_open):
     m = MSG.get(err, "")
     alert = "<div class='flash bad'>%s</div>" % esc(m) if m else ""
-    body = ("<div class=auth><div class=card><div class=logo>⚡ TURBO</div><h1>Sign in</h1>"
-            + alert +
+    lnk = ("<div class=sep></div><div class=lnk>အကောင့်မရှိသေးဘူးလား? "
+           "<a href=/signup>အကောင့်ဖွင့်မယ်</a></div>") if signup_open else ""
+    body = ("<div class=auth><div class=card>" + _brand() +
+            "<p class=sub>Bot hosting panel သို့ ဝင်ရန်</p>" + alert +
             "<form method=post action=/login>"
             "<label>Username</label><input name=user autocomplete=username required>"
             "<label>Password</label><input type=password name=pw autocomplete=current-password required>"
-            "<button class=pri style='width:100%'>Login</button></form></div></div>")
-    return page("TURBO · Login", body, nonce)
+            "<button class='btn pri' style='width:100%;margin-top:6px'>Login</button></form>"
+            + lnk + "</div></div>")
+    return layout("TURBO · Login", body, nonce)
+
+
+def signup_page(err, nonce, need_invite, prefill=""):
+    alert = "<div class='flash bad'>%s</div>" % esc(err) if err else ""
+    inv = ("<label>Invite code</label><input name=invite required>") if need_invite else ""
+    body = ("<div class=auth><div class=card>" + _brand() +
+            "<p class=sub>အကောင့်အသစ် ဖွင့်ရန်</p>" + alert +
+            "<form method=post action=/signup>"
+            "<label>Username (a-z 0-9 _ , 3-20 လုံး)</label>"
+            "<input name=user value='%s' autocomplete=username required>"
+            "<label>Password (၁၀ လုံးနှင့်အထက်)</label>"
+            "<input type=password name=pw autocomplete=new-password required>"
+            "<label>Password ထပ်ရိုက်ပါ</label>"
+            "<input type=password name=pw2 autocomplete=new-password required>"
+            "%s"
+            "<button class='btn pri' style='width:100%%;margin-top:6px'>အကောင့်ဖွင့်မယ်</button></form>"
+            "<div class=sep></div><div class=lnk>အကောင့်ရှိပြီးသားလား? <a href=/login>Login</a></div>"
+            "</div></div>") % (esc(prefill), inv)
+    return layout("TURBO · Sign up", body, nonce)
 
 
 def dashboard(user, role, bot, state, logs, flash, csrf, nonce, v, plan):
@@ -164,51 +254,111 @@ def dashboard(user, role, bot, state, logs, flash, csrf, nonce, v, plan):
     tok = "Token သိမ်းပြီး" if bot.get("has_token") else "Token မရှိသေး"
     acts = "".join(
         "<form method=post action=/action><input type=hidden name=csrf value='%s'>"
-        "<button name=act value=%s class='%s'>%s</button></form>" % (esc(csrf), a, c, t)
+        "<button class='btn %s' name=act value=%s>%s</button></form>" % (esc(csrf), c, a, t)
         for a, c, t in [("start", "pri", "▶ Start"), ("restart", "", "↻ Restart"), ("stop", "dng", "■ Stop")])
-    resources = ("<h2>Resources</h2><div class=grid>"
-                 + tile("cpu", "CPU", v["cpu_pct"], v["cpu_text"], "limit 0.5 core")
-                 + tile("mem", "RAM", v["mem_pct"], v["mem_text"], "limit 512 MB")
-                 + tile("disk", "Disk", v["disk_pct"], v["disk_text"], "limit 1024 MB")
-                 + "</div>")
-    user_card = ("<h2>User</h2><div class=card>"
+    status = ("<div class=card><div class=row><span class='pill %s'><i></i>%s</span>"
+              "<span class=tag %s>%s</span><span class=mut>%s · %s</span></div>"
+              "<p class=mut style='margin:10px 0 0'>Packages: %s</p><div class=btns>%s</div></div>") % (
+        pill, esc(state), esc(role), esc(role), esc(user), esc(tok), esc(pk), acts)
+    rings = ("<div class=eyebrow>Resources</div><div class=card><div class=rings>"
+             + ring("cpu", "CPU", "cpu", v["cpu_pct"], v["cpu_center"], v["cpu_detail"])
+             + ring("mem", "RAM", "mem", v["mem_pct"], v["mem_center"], v["mem_detail"])
+             + ring("disk", "Disk", "disk", v["disk_pct"], v["disk_center"], v["disk_detail"])
+             + "</div></div>")
+    logs_html = ("<div class=eyebrow>Logs</div><div class=card><pre class=log>%s</pre></div>"
+                 % esc("\n".join(logs) or "(log မရှိသေး)"))
+    plan_html = ("<div class=eyebrow>Plan</div><div class=card>"
                  + kv("Username", plan["username"]) + kv("Role", plan["role"])
-                 + kv("RAM limit", plan["ram"]) + kv("CPU limit", plan["cpu"])
-                 + kv("Disk limit", plan["disk"]) + kv("Process limit", plan["tasks"])
-                 + "</div>")
-    body = (_nav(role, "dash", csrf) + _flash(flash) +
-            "<div class=card><span class='pill %s'>%s</span> <span class=mut>%s · %s</span>"
-            "<p class=mut>Packages: %s</p><div class=acts>%s</div></div>" %
-            (pill, esc(state), esc(user), esc(tok), esc(pk), acts) +
-            resources + user_card +
-            "<h2>Bot ကုတ် တင်ရန်</h2><div class=card>"
-            "<input type=hidden id=csrf value='%s'>" % esc(csrf) +
-            "<label>.py ဖိုင်</label><input type=file id=file accept=.py>"
-            "<label>Bot token</label><input id=token type=password autocomplete=off "
-            "placeholder='ပြောင်းချင်မှသာ ထည့်ပါ'>"
-            "<label>Chat ID (optional)</label><input id=chat>"
-            "<button id=up class=pri>Scan · Install · Run</button><p id=msg class=mut></p></div>"
-            "<h2>Logs</h2><pre>%s</pre>" % esc("\n".join(logs) or "(log မရှိသေး)"))
-    return page("TURBO · Dashboard", body, nonce)
+                 + kv("RAM", plan["ram"]) + kv("CPU", plan["cpu"])
+                 + kv("Disk", plan["disk"]) + kv("Process", plan["tasks"]) + "</div>")
+    upload = ("<div class=eyebrow>Bot deploy</div><div class=card>"
+              "<input type=hidden id=csrf value='%s'>"
+              "<label>.py ဖိုင်</label><input type=file id=file accept=.py>"
+              "<label>Bot token</label><input id=token type=password autocomplete=off "
+              "placeholder='ပြောင်းချင်မှသာ ထည့်ပါ'>"
+              "<label>Chat ID (optional)</label><input id=chat>"
+              "<div class=btns><button id=up class='btn pri'>Scan · Install · Run</button></div>"
+              "<p id=msg class=mut style='margin:10px 0 0'></p>"
+              "<p class=mut style='margin:10px 0 0;font-size:13px'>ဖိုင်ကို edit ပြင်ချင်ရင် Files မှာ ပြင်နိုင်ပါတယ်။</p>"
+              "</div>") % esc(csrf)
+    body = (_flash(flash) + status +
+            "<div class=grid2><div>" + rings + logs_html + "</div>"
+            "<div>" + plan_html + upload + "</div></div>")
+    return layout("TURBO · Dashboard", body, nonce, nav(role, "dash", csrf))
 
 
-def admin_page(rows, user, role, flash, csrf, nonce):
-    trs = "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" %
-                  (esc(r["name"]), esc(r["role"]), esc(r["state"]), "yes" if r["enabled"] else "no")
-                  for r in rows)
-    form = ("<div class=card><form method=post action=/admin/create>"
-            "<input type=hidden name=csrf value='%s'>" % esc(csrf) +
-            "<label>Username</label><input name=user required>"
-            "<label>Password (၁၀ လုံးနှင့်အထက်)</label><input type=password name=pw required>"
-            "<label>Role</label><select name=role>"
-            "<option value=user>user</option><option value=developer>developer</option>"
-            "<option value=admin>admin</option></select>"
-            "<button class=pri>ဖန်တီးမယ်</button></form></div>")
-    body = (_nav(role, "admin", csrf) + _flash(flash) +
-            "<h2>Users</h2><div class=card><table><tr><th>Name</th><th>Role</th><th>Bot</th><th>Enabled</th></tr>"
-            + trs + "</table></div><h2>User အသစ်</h2>" + form)
-    return page("TURBO · Admin", body, nonce)
+def files_page(rows, flash, csrf, nonce, role, user):
+    trs = "".join("<tr><td><b>%s</b></td><td class=mut>%s</td><td style='text-align:right'>"
+                  "<a class='btn sm' href='/edit?f=%s'>✎ Edit</a></td></tr>"
+                  % (esc(n), _size(sz), esc(n)) for n, sz in rows)
+    table = ("<div class=tbl><table><tr><th>File</th><th>Size</th><th></th></tr>%s</table></div>"
+             % trs) if rows else "<p class=mut>ဖိုင် မရှိသေးပါ။ အောက်မှာ အသစ်ဖန်တီးပါ။</p>"
+    new = ("<div class=eyebrow>ဖိုင်အသစ်</div><div class=card>"
+           "<form method=post action=/newfile><input type=hidden name=csrf value='%s'>"
+           "<label>ဖိုင်နာမည် (ဥပမာ bot.py, config.json)</label>"
+           "<input name=name required placeholder='bot.py'>"
+           "<div class=btns><button class='btn pri'>ဖန်တီးမယ်</button></div></form></div>") % esc(csrf)
+    body = (_flash(flash) + "<h1>My files</h1><p class=sub>သင့် disk ထဲရှိ ဖိုင်များ — .py .txt .json .md .csv</p>"
+            "<div class=card>" + table + "</div>" + new)
+    return layout("TURBO · Files", body, nonce, nav(role, "files", csrf))
+
+
+def edit_page(name, content, flash, csrf, nonce, role, running):
+    pill = "ok" if running else "bad"
+    note = ("<p class=mut style='margin:10px 0 0;font-size:13px'>bot.py ကို သိမ်းရင် packages အလိုအလျောက် "
+            "install လုပ်ပြီး bot ကို ပြန် run ပါမယ်။ Bot run နေရင် ပြန် restart ဖြစ်ပါမယ်။</p>"
+            if name.endswith(".py") else "")
+    body = (_flash(flash) +
+            "<div class=row><a class='btn sm' href=/files>← Files</a>"
+            "<b>%s</b><span class='pill %s'><i></i>%s</span><span class=spacer></span></div>" % (
+                esc(name), pill, "running" if running else "stopped") +
+            "<div class=card style='margin-top:12px'><form method=post action=/save>"
+            "<input type=hidden name=csrf value='%s'><input type=hidden name=name value='%s'>"
+            "<textarea class=code name=content spellcheck=false>%s</textarea>"
+            "<div class=btns><button class='btn pri'>Save & apply</button></div>%s</form></div>"
+            "<div class=eyebrow>Delete</div><div class=card>"
+            "<form method=post action=/delete><input type=hidden name=csrf value='%s'>"
+            "<input type=hidden name=name value='%s'>"
+            "<label>ဖိုင်နာမည်ကို ထပ်ရိုက်ပြီး အတည်ပြုပါ</label><input name=confirm required>"
+            "<div class=btns><button class='btn dng'>ဖိုင်ဖျက်မယ်</button></div></form></div>") % (
+        esc(csrf), esc(name), esc(content), note, esc(csrf), esc(name))
+    return layout("TURBO · Edit " + name, body, nonce, nav(role, "files", csrf))
+
+
+def admin_page(rows, cfg, flash, csrf, nonce, role):
+    trs = "".join(
+        "<tr><td><b>%s</b></td><td><span class='tag %s'>%s</span></td><td>%s</td><td>"
+        "<form method=post action=/admin/role class=row><input type=hidden name=csrf value='%s'>"
+        "<input type=hidden name=user value='%s'>"
+        "<select name=role style='width:auto;margin:0'>%s</select>"
+        "<button class='btn sm'>Set</button></form></td></tr>" % (
+            esc(r["name"]), esc(r["role"]), esc(r["role"]),
+            "<span class='pill %s'><i></i>%s</span>" % ("ok" if r["state"] == "active" else "bad", esc(r["state"])),
+            esc(csrf), esc(r["name"]),
+            "".join("<option value=%s%s>%s</option>" % (o, " selected" if o == r["role"] else "", o)
+                    for o in ("user", "developer", "admin")))
+        for r in rows)
+    table = ("<div class=tbl><table><tr><th>User</th><th>Role</th><th>Bot</th><th>Change role</th></tr>%s</table></div>" % trs)
+    settings_card = ("<div class=eyebrow>Signup settings</div><div class=card>"
+                     "<form method=post action=/admin/settings><input type=hidden name=csrf value='%s'>"
+                     "<label class=chk><input type=checkbox name=signup_open value=1%s> User အကောင့်ဖွင့်ခွင့် ပြု</label>"
+                     "<label>Invite code (ဗလာထားရင် မလိုပါ)</label>"
+                     "<input name=invite_code value='%s'>"
+                     "<div class=btns><button class='btn pri'>သိမ်းမယ်</button></div></form></div>") % (
+        esc(csrf), " checked" if cfg["signup_open"] else "", esc(cfg["invite_code"]))
+    create = ("<div class=eyebrow>User အသစ် ဖန်တီး</div><div class=card>"
+              "<form method=post action=/admin/create><input type=hidden name=csrf value='%s'>"
+              "<label>Username</label><input name=user required>"
+              "<label>Password (၁၀ လုံးနှင့်အထက်)</label><input type=password name=pw required>"
+              "<label>Role</label><select name=role><option value=user>user</option>"
+              "<option value=developer>developer</option><option value=admin>admin (unlimited)</option></select>"
+              "<div class=btns><button class='btn pri'>ဖန်တီးမယ်</button></div></form></div>") % esc(csrf)
+    body = (_flash(flash) + "<h1>Admin</h1><p class=sub>အကောင့်များ၊ role နှင့် signup ဆက်တင်</p>"
+            "<div class=grid2><div><div class=eyebrow>Users</div><div class=card>" + table + "</div></div>"
+            "<div>" + settings_card + create + "</div></div>")
+    return layout("TURBO · Admin", body, nonce, nav(role, "admin", csrf))
 
 
 def msg_page(text, nonce):
-    return page("TURBO", "<div class=auth><div class=card>%s</div></div>" % esc(text), nonce)
+    return layout("TURBO", "<div class=auth><div class=card>" + _brand() +
+                  "<p class=sub>%s</p></div></div>" % esc(text), nonce)

@@ -85,7 +85,8 @@ def sample_once():
     now = time.time()
     caps = host_caps()
     usage = runner.all_usage()
-    for rec in users.list_users().values():
+    for base in list(users.list_users().values()):
+      for rec in (users.slot(base, n) for n in users.BOTS):
         uid = rec["uid"]
         unlimited = users.is_unlimited(rec)
         u = usage.get(uid, {"mem": 0, "cores": 0.0})
@@ -174,7 +175,7 @@ class H(BaseHTTPRequestHandler):
     def current(self):
         s = get_session(self.sid())
         rec = users.get(s["user"]) if s else None
-        return (s, rec) if rec and not rec.get("banned") else (None, None)
+        return (s, users.slot(rec, s.get("slot", 1))) if rec and not rec.get("banned") else (None, None)
 
     def out(self, code, body, ctype="text/html; charset=utf-8", nonce=None, extra=()):
         data = body.encode()
@@ -235,7 +236,23 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/stats":
             return self.out(200, json.dumps(view(rec)), "application/json")
         if path == "/":
-            return self.out(200, ui.dashboard(s["user"], rec["role"], rec.get("bot", {}),
+            base = users.get(s["user"])
+            bots = [(n, users.slot(base, n).get("bot", {}), runner.state(users.slot(base, n)["uid"]))
+                    for n in users.BOTS]
+            return self.out(200, ui.home_page(s["user"], rec["role"], bots, pop_flash(s), s["csrf"],
+                                              nonce, view(rec)), nonce=nonce)
+        if path == "/bot":
+            n = 2 if q.get("n") == ["2"] else 1
+            b = users.slot(users.get(s["user"]), n)
+            try:
+                users.mount_disk(b["uid"], b["sysuser"], b["role"])
+            except (subprocess.CalledProcessError, OSError):
+                set_flash(s, "bad", "Bot disk ဖန်တီးမရပါ (VPS disk စစ်ပါ)")
+                return self.go("/")
+            s["slot"] = n
+            return self.go("/manage")
+        if path == "/manage":
+            return self.out(200, ui.dashboard(rec.get("slot", 1), rec["role"], rec.get("bot", {}),
                                               runner.state(uid), runner.tail_log(uid),
                                               pop_flash(s), s["csrf"], nonce, view(rec),
                                               plan_of(s, rec)), nonce=nonce)
@@ -257,7 +274,7 @@ class H(BaseHTTPRequestHandler):
         if path == "/admin":
             if rec["role"] != "admin":
                 return self.out(403, ui.msg_page("ခွင့်မရှိပါ", nonce), nonce=nonce)
-            rows = [{"name": n, "banned": r.get("banned", False), "role": r["role"], "state": runner.state(r["uid"])}
+            rows = [{"name": n, "banned": r.get("banned", False), "role": r["role"], "state": "active" if any(runner.state(users.slot(r, b)["uid"]) == "active" for b in users.BOTS) else "inactive"}
                     for n, r in sorted(users.list_users().items())]
             return self.out(200, ui.admin_page(rows, users.settings(), pop_flash(s),
                                                s["csrf"], nonce, rec["role"]), nonce=nonce)
@@ -364,7 +381,7 @@ class H(BaseHTTPRequestHandler):
                 self._start(rec)
             except runner.RunError as e:
                 return reply(500, False, str(e))
-        users.update_bot(s["user"], packages=packages, enabled=True,
+        users.update_bot(s["user"], n=rec.get("slot", 1), packages=packages, enabled=True,
                          has_token=bool(token) or rec.get("bot", {}).get("has_token", False))
         reply(200, True, f"Scan OK · package {len(packages)} ခု install ပြီး bot run နေပါပြီ")
 
@@ -377,20 +394,20 @@ class H(BaseHTTPRequestHandler):
             try:
                 if act == "stop":
                     runner.stop(uid)
-                    users.update_bot(s["user"], enabled=False)
+                    users.update_bot(s["user"], n=rec.get("slot", 1), enabled=False)
                     set_flash(s, "ok", "ရပ်လိုက်ပါပြီ")
                 elif act in ("start", "restart"):
                     if not runner.ready(uid):
                         set_flash(s, "bad", "Bot ဖိုင် သို့မဟုတ် token မရှိသေးပါ — အရင်တင်ပါ")
                     else:
                         self._start(rec)
-                        users.update_bot(s["user"], enabled=True)
+                        users.update_bot(s["user"], n=rec.get("slot", 1), enabled=True)
                         set_flash(s, "ok", "Run လိုက်ပါပြီ")
                 else:
                     set_flash(s, "bad", "Action မမှန်ပါ")
             except runner.RunError as e:
                 set_flash(s, "bad", str(e))
-        self.go("/")
+        self.go("/manage")
 
     # ----- files -----
     def save_file(self, s, rec):
@@ -410,7 +427,7 @@ class H(BaseHTTPRequestHandler):
                     packages = scanner.scan(data, ALLOWED)
                     if name == "bot.py":
                         runner.prepare(uid, sysuser, data, packages)
-                        users.update_bot(s["user"], packages=packages)
+                        users.update_bot(s["user"], n=rec.get("slot", 1), packages=packages)
                         if runner.state(uid) == "active":
                             self._start(rec)
                             restarted = True
@@ -504,14 +521,16 @@ class H(BaseHTTPRequestHandler):
             if act in ("stop", "ban"):
                 if act == "ban":
                     users.set_banned(name, True)
-                runner.stop(target["uid"])
-                users.update_bot(name, enabled=False)
+                for b in users.BOTS:
+                    runner.stop(users.slot(target, b)["uid"])
+                    users.update_bot(name, n=b, enabled=False)
             elif act == "unban":
                 users.set_banned(name, False)
             elif act == "clear":
                 clear_user(name)
             elif act == "delete":
-                runner.delete_data(target)
+                for b in (2, 1):
+                    runner.delete_data(users.slot(target, b))
                 users.remove(name)
                 with S_LOCK:
                     for sid in [k for k, v in SESSIONS.items() if v["user"] == name]:
@@ -542,8 +561,12 @@ class H(BaseHTTPRequestHandler):
 
 
 def clear_user(name):
-    runner.clear_data(users.get(name))
-    users.update_bot(name, packages=[], enabled=False, has_token=False)
+    rec = users.get(name)
+    for b in users.BOTS:
+        r = users.slot(rec, b)
+        if b == 1 or os.path.isdir(users.user_dir(r["uid"])):
+            runner.clear_data(r)
+            users.update_bot(name, n=b, packages=[], enabled=False, has_token=False)
 
 
 def main():

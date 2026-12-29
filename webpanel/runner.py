@@ -95,25 +95,47 @@ def write_env(uid, token, chat):
 def _as_user(sysuser, d, cmd, log, timeout):
     full = ["runuser", "-u", sysuser, "--", "env", f"HOME={d}", *cmd]
     try:
-        subprocess.run(full, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, check=True)
+        subprocess.run(full, cwd=d, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, check=True)
     except subprocess.TimeoutExpired:
         raise RunError("Install timeout — log ကြည့်ပါ")
     except subprocess.CalledProcessError:
         raise RunError("Install မအောင်မြင်ပါ — Logs ကြည့်ပါ")
 
 
+def _log_tail(uid, n=3):
+    try:
+        with open(log_file(uid), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 4096))
+            lines = [l for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
+        return " | ".join(lines[-n:])[-300:]
+    except OSError:
+        return ""
+
+
 def install(uid, sysuser, packages):
+    """venv + pip ကို root က ဆောက်/install လုပ်ပြီး ပိုင်ဆိုင်မှုကို bot user ကို လွှဲ။
+    (bot user ကို path ဝင်ခွင့် မလိုတော့အောင် — permission error ကို ရှောင်)"""
     d = users.user_dir(uid)
     venv = os.path.join(d, "venv")
     os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
-    with open(log_file(uid), "ab") as log:
-        log.write(b"\n--- install ---\n")
-        if not os.path.exists(venv_py(uid)):
-            _as_user(sysuser, d, ["/usr/bin/python3", "-m", "venv", venv], log, 180)
-        if packages:
-            _as_user(sysuser, d, [venv_py(uid), "-m", "pip", "install", "--no-cache-dir",
-                                  "--disable-pip-version-check", "--only-binary=:all:",
-                                  *packages], log, 900)
+    env = {**os.environ, "HOME": "/root", "PIP_DISABLE_PIP_VERSION_CHECK": "1"}
+    try:
+        with open(log_file(uid), "ab") as log:
+            log.write(b"\n--- install ---\n")
+            if not os.path.exists(venv_py(uid)):
+                shutil.rmtree(venv, ignore_errors=True)
+                subprocess.run(["/usr/bin/python3", "-m", "venv", venv], cwd="/",
+                               stdout=log, stderr=subprocess.STDOUT, timeout=300, check=True)
+            if packages:
+                subprocess.run([venv_py(uid), "-m", "pip", "install", "--no-cache-dir",
+                                "--only-binary=:all:", *packages], cwd="/", env=env,
+                               stdout=log, stderr=subprocess.STDOUT, timeout=900, check=True)
+        subprocess.run(["chown", "-R", f"{sysuser}:{sysuser}", venv], check=True)
+    except subprocess.TimeoutExpired:
+        raise RunError("Install timeout — log ကြည့်ပါ")
+    except subprocess.CalledProcessError:
+        raise RunError("Install မအောင်မြင်ပါ: " + _log_tail(uid))
     return venv_py(uid)
 
 
@@ -190,6 +212,11 @@ def disk_used(uid):
         return int(out.split()[0])
     except Exception:
         return 0
+
+
+def clear_log(uid):
+    os.makedirs(LOG_DIR, mode=0o700, exist_ok=True)
+    open(log_file(uid), "w").close()
 
 
 def tail_log(uid, n=60):

@@ -254,6 +254,20 @@ def disk_used(uid):
 
 
 # ---------- terminal ----------
+def pip_install(uid, sysuser, names):
+    if not names or len(names) > 10 or not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*([=<>~!]=?[0-9][0-9.]*)?", n) for n in names):
+        return "အသုံး: pip install <package နာမည်> (option/URL မရ)"
+    args = ["docker", "run", "--rm", "--init", "--name", "term-" + uid, *_as_user(sysuser), *_limits(False),
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", users.user_dir(uid) + ":/app",
+            IMAGE, "timeout", "-s", "KILL", "150", "pip", "install", "--no-cache-dir", "--disable-pip-version-check",
+            "--only-binary=:all:", "--upgrade", "--target", "/app/.pylib", *names]
+    try:
+        p = subprocess.run(args, capture_output=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired):
+        return "pip run မရပါ"
+    return (p.stdout + p.stderr).decode("utf-8", "replace")[-20000:]
+
+
 def shell(uid, sysuser, cmd):
     args = ["docker", "run", "--rm", "--init", "--name", "term-" + uid, *_as_user(sysuser), *_limits(False),
             "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",

@@ -341,7 +341,7 @@ def dashboard(n, role, bot, state, logs, flash, csrf, nonce, v, plan):
 
 
 def terminal_page(role, cmd, result, csrf, nonce):
-    body = ("<h1>Terminal</h1><p class=mut>RAM 1 GB · CPU 0.5 · 30 စက္ကန့် · internet မရ</p><div class=card>"
+    body = ("<h1>Terminal</h1><p class=mut>RAM 1 GB · CPU 0.5 · 30 စက္ကန့် · internet ကို pip install မှာပဲ ရ · nano ဖိုင်နာမည်</p><div class=card>"
             "<pre class=term>$ %s\n%s</pre><form method=post action=/terminal><input type=hidden name=csrf value='%s'>"
             "<input name=cmd maxlength=500 placeholder='ls -la' autocomplete=off autocapitalize=off required>"
             "<div class=btns><button class='btn pri'>Run ▶</button></div></form></div>") % (esc(cmd), esc(result), esc(csrf))
@@ -365,9 +365,9 @@ def home_page(user, role, bots, flash, csrf, nonce, v):
             + "<div class=stats><div class=card><b>👥 %d</b><span class=mut>စုစုပေါင်း User</span></div>"
               "<div class=card><b>%d</b><span class=mut>အခု သုံးနေသူ</span></div></div>" % (v["total"], v["online"])
             + "<div class=eyebrow>Services</div><div class=stats>"
-              "<a class='card svc' href='/site/%s/'><b>🌐</b>My website</a>"
+              "<a class='card svc' href='%s'><b>🌐</b>My website</a>"
               "<a class='card svc' href='/terminal'><b>⌨️</b>Terminal</a></div>"
-              "<p class=mut>Files ထဲမှာ index.html ဖန်တီးရင် website လွှင့်ပြီးသား ဖြစ်ပါမယ်</p>" % esc(user)
+              "<p class=mut>Files ထဲမှာ index.html ဖန်တီးရင် website လွှင့်ပြီးသား ဖြစ်ပါမယ်</p>" % esc("https://%s.%s/" % (user.replace("_", "-"), v["domain"]) if v.get("domain") else "/site/%s/" % user)
             + "<div class=eyebrow>Your bots</div>" + cards +
             "<div class=card>🎧 အကူအညီလိုပါသလား? <a class=link href='%s' target=_blank rel=noopener>Get help ↗</a></div>" % CHANNEL)
     return layout("Hosting Website · Home", body, nonce, nav(role, "dash", csrf))
@@ -455,6 +455,10 @@ def admin_page(rows, cfg, flash, csrf, nonce, role):
             "<textarea name=notice rows=4 maxlength=1000 style='width:100%%;min-height:100px'>%s</textarea>"
             "<div class=btns><button class='btn pri'>ပို့မယ်</button></div></form>"
             "<p class=mut>ဗလာထားပြီး ပို့ရင် စာ ပျောက်ပါမယ်</p></div>") % (esc(csrf), esc(cfg["notice"]))
+    note += ("<div class=eyebrow>Website domain</div><div class=card><form method=post action=/admin/domain>"
+             "<input type=hidden name=csrf value='%s'><label>Domain (ဥပမာ arsar.de5.net)</label>"
+             "<input name=domain value='%s'><div class=btns><button class='btn pri'>သိမ်းမယ်</button></div></form></div>") % (
+        esc(csrf), esc(cfg.get("site_domain", "")))
     body = (_flash(flash) + "<h1>Admin</h1><p class=sub>အကောင့်များ၊ role နှင့် signup ဆက်တင်</p>"
             "<div class=grid2><div><div class=eyebrow>Users</div><div class=card>" + table + "</div>" + manage + "</div>"
             "<div>" + note + settings_card + create + "</div></div>")

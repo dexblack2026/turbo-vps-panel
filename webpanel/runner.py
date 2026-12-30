@@ -10,8 +10,8 @@ LOG_ROOT = "/var/log/vps-webpanel"
 TOKEN_RE = re.compile(r"^\d{5,12}:[A-Za-z0-9_-]{30,}$")
 CHAT_RE = re.compile(r"^-?\d{1,20}$")
 FILE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,60}$")
-EXTS = (".py", ".txt", ".json", ".md", ".csv")
-MEM_BYTES = 512 * 1024 * 1024
+EXTS = (".py", ".txt", ".json", ".md", ".csv", ".html", ".css", ".js", ".svg")
+MEM_BYTES = 1024 * 1024 * 1024
 CPU_CORES = 0.5
 TASKS = 64
 
@@ -122,7 +122,7 @@ def ensure_image():
 def _limits(unlimited):
     if unlimited:
         return []
-    return ["--memory", "512m", "--memory-swap", "512m",
+    return ["--memory", "1g", "--memory-swap", "1g",
             "--cpus", str(CPU_CORES), "--pids-limit", str(TASKS)]
 
 
@@ -251,6 +251,20 @@ def disk_used(uid):
         return int(out.split()[0])
     except Exception:
         return 0
+
+
+# ---------- terminal ----------
+def shell(uid, sysuser, cmd):
+    args = ["docker", "run", "--rm", "--init", "--name", "term-" + uid, *_as_user(sysuser), *_limits(False),
+            "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--read-only", "--tmpfs", "/tmp:size=64m", "-e", "PYTHONPATH=/app/.pylib",
+            "-v", users.user_dir(uid) + ":/app", "-w", "/app", IMAGE,
+            "sh", "-c", 'timeout -s KILL 30 sh -c "$1" 2>&1 | head -c 20000', "sh", cmd]
+    try:
+        p = subprocess.run(args, capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return "Terminal run မရပါ (Docker စစ်ပါ)"
+    return (p.stdout + p.stderr).decode("utf-8", "replace") or "(output မရှိ)"
 
 
 # ---------- clear / delete ----------

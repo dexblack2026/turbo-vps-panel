@@ -340,6 +340,20 @@ def dashboard(n, role, bot, state, logs, flash, csrf, nonce, v, plan):
     return layout("Hosting Website · Bot %d" % n, body, nonce, nav(role, "", csrf))
 
 
+def website_page(role, url, live, csrf, nonce):
+    files = "".join("<a class=btn href='/website/edit?f=%s'>✎ %s</a>" % (f, f) for f in ("index.html", "style.css", "script.js"))
+    body = ("<div class=row><a class='btn sm' href='/'>←</a><h1 style='margin:0'>My website</h1></div>"
+            "<div class=card style='margin-top:14px'><div class=row><b>🌐 Domain</b><span class=spacer></span>"
+            "<span class='pill %s'><i></i>%s</span></div>"
+            "<p style='overflow-wrap:anywhere'><a class=link href='%s' target=_blank rel=noopener>%s</a></p>"
+            "<a class='btn pri cta' href='%s' target=_blank rel=noopener>Website ဖွင့်မယ် ↗</a></div>"
+            "<div class=eyebrow>ပြင်ရန်</div><div class='card acts'>%s</div>"
+            "<p class=mut>ပြင်ပြီး Save နှိပ်ရင် website မှာ တန်းပြောင်းပါမယ်</p>") % (
+        "ok" if live else "bad", "Running" if live else "index.html မရှိသေး",
+        esc(url), esc(url), esc(url), files)
+    return layout("Hosting Website · My website", body, nonce, nav(role, "", csrf))
+
+
 def terminal_page(role, cmd, result, csrf, nonce):
     body = ("<h1>Terminal</h1><p class=mut>RAM 1 GB · CPU 0.5 · 30 စက္ကန့် · internet ကို pip install မှာပဲ ရ · nano ဖိုင်နာမည်</p><div class=card>"
             "<pre class=term>$ %s\n%s</pre><form method=post action=/terminal><input type=hidden name=csrf value='%s'>"
@@ -365,9 +379,9 @@ def home_page(user, role, bots, flash, csrf, nonce, v):
             + "<div class=stats><div class=card><b>👥 %d</b><span class=mut>စုစုပေါင်း User</span></div>"
               "<div class=card><b>%d</b><span class=mut>အခု သုံးနေသူ</span></div></div>" % (v["total"], v["online"])
             + "<div class=eyebrow>Services</div><div class=stats>"
-              "<a class='card svc' href='%s'><b>🌐</b>My website</a>"
+              "<a class='card svc' href='/website'><b>🌐</b>My website</a>"
               "<a class='card svc' href='/terminal'><b>⌨️</b>Terminal</a></div>"
-              "<p class=mut>Files ထဲမှာ index.html ဖန်တီးရင် website လွှင့်ပြီးသား ဖြစ်ပါမယ်</p>" % esc("https://%s.%s/" % (user.replace("_", "-"), v["domain"]) if v.get("domain") else "/site/%s/" % user)
+              "<p class=mut>Files ထဲမှာ index.html ဖန်တီးရင် website လွှင့်ပြီးသား ဖြစ်ပါမယ်</p>" 
             + "<div class=eyebrow>Your bots</div>" + cards +
             "<div class=card>🎧 အကူအညီလိုပါသလား? <a class=link href='%s' target=_blank rel=noopener>Get help ↗</a></div>" % CHANNEL)
     return layout("Hosting Website · Home", body, nonce, nav(role, "dash", csrf))

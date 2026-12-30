@@ -118,6 +118,13 @@ def sampler():
         time.sleep(5)
 
 
+def people():
+    """account စုစုပေါင်း နဲ့ နောက်ဆုံး ၅ မိနစ်အတွင်း သုံးနေသူ"""
+    with S_LOCK:
+        online = {x["user"] for x in SESSIONS.values() if time.time() - x.get("seen", 0) < 300}
+    return {"total": len(users.list_users()), "online": len(online)}
+
+
 def server_info():
     now = time.gmtime(time.time() + 6.5 * 3600)  # Myanmar time (UTC+6:30)
     try:
@@ -141,7 +148,7 @@ def view(rec):
     mem_pct = min(100.0, mem / mem_cap * 100)
     disk_pct = min(100.0, used / disk_cap * 100) if disk_cap else 0.0
     return {
-        **server_info(), "notice": users.settings()["notice"],
+        **server_info(), **people(), "notice": users.settings()["notice"],
         "unlimited": unlimited, "running": st.get("running", False),
         "cpu_pct": round(cpu, 1), "cpu_center": f"{cpu:.0f}%",
         "cpu_detail": "of host" if unlimited else f"{cpu:.1f}% of 0.5 core",
@@ -175,6 +182,8 @@ class H(BaseHTTPRequestHandler):
     def current(self):
         s = get_session(self.sid())
         rec = users.get(s["user"]) if s else None
+        if s and rec:
+            s["seen"] = time.time()
         return (s, users.slot(rec, s.get("slot", 1))) if rec and not rec.get("banned") else (None, None)
 
     def out(self, code, body, ctype="text/html; charset=utf-8", nonce=None, extra=()):

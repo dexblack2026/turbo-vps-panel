@@ -270,6 +270,23 @@ class H(BaseHTTPRequestHandler):
                 return self.go("/")
             s["slot"] = n
             return self.go("/manage")
+        if path in ("/website", "/website/edit"):
+            base = users.get(s["user"])  # website ဖိုင်တွေက Bot 1 folder ထဲမှာ
+            names = str(runner.list_files(base["uid"]))
+            if path == "/website/edit":
+                f = q.get("f", [""])[0]
+                starter = {"index.html": "<!doctype html>\n<meta charset=utf-8>\n<meta name=viewport content=\"width=device-width,initial-scale=1\">\n<link rel=stylesheet href=style.css>\n<h1>Hello</h1>\n<script src=script.js></script>\n",
+                           "style.css": "body{font-family:sans-serif;padding:20px}\n", "script.js": "\n"}
+                if f not in starter:
+                    return self.go("/website")
+                if f not in names:
+                    runner.write_file(base["uid"], base["sysuser"], f, starter[f].encode("utf-8"))
+                s["slot"] = 1
+                return self.go("/edit?f=" + f)
+            dom = users.settings().get("site_domain", "")
+            url = ("https://%s.%s/" % (s["user"].replace("_", "-"), dom)) if dom else (
+                "https://%s/site/%s/" % (self.headers.get("Host", ""), s["user"]))
+            return self.out(200, ui.website_page(rec["role"], url, "index.html" in names, s["csrf"], nonce), nonce=nonce)
         if path == "/terminal":
             return self.out(200, ui.terminal_page(rec["role"], "", "", s["csrf"], nonce), nonce=nonce)
         if path == "/manage":

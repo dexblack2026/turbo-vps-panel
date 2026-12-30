@@ -148,7 +148,7 @@ def view(rec):
     mem_pct = min(100.0, mem / mem_cap * 100)
     disk_pct = min(100.0, used / disk_cap * 100) if disk_cap else 0.0
     return {
-        **server_info(), **people(), "notice": users.settings()["notice"],
+        **server_info(), **people(), "domain": users.settings().get("site_domain", ""), "notice": users.settings()["notice"],
         "unlimited": unlimited, "running": st.get("running", False),
         "cpu_pct": round(cpu, 1), "cpu_center": f"{cpu:.0f}%",
         "cpu_detail": "of host" if unlimited else f"{cpu:.1f}% of 0.5 core",
@@ -225,6 +225,14 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         path, q = url.path, parse_qs(url.query)
+        cfg = users.settings()
+        host = (self.headers.get("Host") or "").split(":")[0].lower()
+        dom = cfg.get("site_domain", "")
+        if dom and host != cfg.get("panel_host") and host.endswith("." + dom):
+            name = host[:-len(dom) - 1]
+            if name not in ("www", "panel"):
+                # username ထဲက _ ကို domain မှာ - နဲ့ရေးတယ်
+                return self.site("/site/%s/%s" % (name.replace("-", "_"), path.lstrip("/")))
         if path.startswith("/site/"):
             return self.site(path)
         nonce = secrets.token_urlsafe(16)
@@ -314,7 +322,8 @@ class H(BaseHTTPRequestHandler):
                   "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs,
                   "/admin/manage": self.admin_manage,
                   "/admin/notice": self.admin_notice,
-                  "/terminal": self.terminal}
+                  "/terminal": self.terminal,
+                  "/admin/domain": self.admin_domain}
         fn = routes.get(path)
         if not fn:
             return self.out(404, "not found", ctype="text/plain")
@@ -561,7 +570,20 @@ class H(BaseHTTPRequestHandler):
         if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
             return self.out(403, "CSRF", ctype="text/plain")
         cmd = f.get("cmd", "").strip()[:500]
-        result = runner.shell(rec["uid"], rec["sysuser"], cmd) if cmd else ""
+        words = cmd.split()
+        if words[:1] == ["nano"] and len(words) == 2:  # nano = web editor
+            try:
+                name = runner.safe_name(words[1])
+            except runner.RunError:
+                result = "ဖိုင်နာမည် မမှန်ပါ"
+            else:
+                if name not in str(runner.list_files(rec["uid"])):
+                    runner.write_file(rec["uid"], rec["sysuser"], name, b"")
+                return self.go("/edit?f=" + name)
+        elif words[:2] == ["pip", "install"]:
+            result = runner.pip_install(rec["uid"], rec["sysuser"], words[2:])
+        else:
+            result = runner.shell(rec["uid"], rec["sysuser"], cmd) if cmd else ""
         nonce = secrets.token_urlsafe(16)
         self.out(200, ui.terminal_page(rec["role"], cmd, result, s["csrf"], nonce), nonce=nonce)
 
@@ -588,6 +610,18 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(data)
+
+    def admin_domain(self, s, rec):
+        f = self.form()
+        if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "forbidden", ctype="text/plain")
+        dom = f.get("domain", "").strip().lower().strip(".")
+        if dom and not all(c.isalnum() or c in ".-" for c in dom):
+            set_flash(s, "bad", "Domain မမှန်ပါ")
+        else:
+            users.save_settings(site_domain=dom, panel_host=(self.headers.get("Host") or "").split(":")[0].lower())
+            set_flash(s, "ok", "Domain သိမ်းပြီးပါပြီ")
+        self.go("/admin")
 
     def admin_notice(self, s, rec):
         f = self.form()

@@ -2,6 +2,7 @@
 user  → --memory 512m --cpus 0.5 --pids-limit 64, 1 GB own disk
 admin → no limits, plain folder"""
 import os, pwd, re, shutil, subprocess
+from contextlib import contextmanager
 import users
 
 PANEL_VERSION = "3.1.0"
@@ -36,14 +37,35 @@ def ready(uid):
 
 # ---------- files (user edits inside own disk only) ----------
 def safe_name(name):
-    name = os.path.basename(str(name or "").strip())
-    if not FILE_RE.match(name) or name.startswith(".") or not name.endswith(EXTS):
+    name = str(name or "").strip()
+    parts = name.split("/")
+    if (len(parts) > 2 or not all(FILE_RE.match(p) and not p.startswith(".") for p in parts)
+            or not name.endswith(EXTS)):
         raise RunError("ဖိုင်နာမည် / အမျိုးအစား မမှန်ပါ (.py .txt .json .md .csv)")
     return name
 
 
-def _path(uid, name):
-    return os.path.join(users.user_dir(uid), safe_name(name))
+@contextmanager
+def _path(uid, name, sysuser=None):
+    """folder ကို fd နဲ့ဖွင့်ထားလို့ symlink နဲ့ လှည့်စားလို့မရ; sysuser ပေးရင် folder အသစ်ဖန်တီးမယ်"""
+    name = safe_name(name)
+    folder, base = os.path.split(name)
+    d = users.user_dir(uid)
+    if not folder:
+        yield os.path.join(d, base)
+        return
+    full = os.path.join(d, folder)
+    new = bool(sysuser) and not os.path.lexists(full)
+    if new:
+        os.mkdir(full, 0o700)
+    fd = os.open(full, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        if new:
+            p = pwd.getpwnam(sysuser)
+            os.fchown(fd, p.pw_uid, p.pw_gid)
+        yield "/proc/self/fd/%d/%s" % (fd, base)
+    finally:
+        os.close(fd)
 
 
 def list_files(uid):
@@ -53,37 +75,53 @@ def list_files(uid):
         names = sorted(os.listdir(d))
     except FileNotFoundError:
         return out
+    for n in list(names):
+        p = os.path.join(d, n)
+        if FILE_RE.match(n) and not n.startswith(".") and os.path.isdir(p) and not os.path.islink(p):
+            names += [n + "/" + x for x in sorted(os.listdir(p))]
     for n in names:
         p = os.path.join(d, n)
-        if FILE_RE.match(n) and n.endswith(EXTS) and os.path.isfile(p):
+        if n.endswith(EXTS) and os.path.isfile(p) and not os.path.islink(p):
             out.append((n, os.path.getsize(p)))
     return out
 
 
 def exists(uid, name):
-    return os.path.isfile(_path(uid, name))
+    try:
+        with _path(uid, name) as p:
+            return os.path.isfile(p)
+    except OSError:
+        return False
 
 
 def read_file(uid, name):
-    fd = os.open(_path(uid, name), os.O_RDONLY | os.O_NOFOLLOW)
-    with os.fdopen(fd, encoding="utf-8", errors="replace") as f:
-        return f.read()
+    with _path(uid, name) as p:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, encoding="utf-8", errors="replace") as f:
+            return f.read()
 
 
 def write_file(uid, sysuser, name, data: bytes):
-    p = _path(uid, name)
-    tmp = p + ".tmp"
-    if os.path.lexists(tmp):
-        os.remove(tmp)
-    with open(tmp, "xb") as f:
-        f.write(data)
-    os.chmod(tmp, 0o600)
-    shutil.chown(tmp, user=sysuser, group=sysuser)
-    os.replace(tmp, p)
+    with _path(uid, name, sysuser) as p:
+        tmp = p + ".tmp"
+        if os.path.lexists(tmp):
+            os.remove(tmp)
+        with open(tmp, "xb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o600)
+        shutil.chown(tmp, user=sysuser, group=sysuser)
+        os.replace(tmp, p)
 
 
 def delete_file(uid, name):
-    os.remove(_path(uid, name))
+    with _path(uid, name) as p:
+        os.remove(p)
+    folder = os.path.dirname(safe_name(name))
+    if folder:
+        try:
+            os.rmdir(os.path.join(users.user_dir(uid), folder))  # ဗလာဖြစ်မှ ဖျက်
+        except OSError:
+            pass
 
 
 # ---------- env (token/chat) — root-only, outside user disk ----------
@@ -251,34 +289,6 @@ def disk_used(uid):
         return int(out.split()[0])
     except Exception:
         return 0
-
-
-# ---------- terminal ----------
-def pip_install(uid, sysuser, names):
-    if not names or len(names) > 10 or not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*([=<>~!]=?[0-9][0-9.]*)?", n) for n in names):
-        return "အသုံး: pip install <package နာမည်> (option/URL မရ)"
-    args = ["docker", "run", "--rm", "--init", "--name", "term-" + uid, *_as_user(sysuser), *_limits(False),
-            "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", users.user_dir(uid) + ":/app",
-            IMAGE, "timeout", "-s", "KILL", "150", "pip", "install", "--no-cache-dir", "--disable-pip-version-check",
-            "--only-binary=:all:", "--upgrade", "--target", "/app/.pylib", *names]
-    try:
-        p = subprocess.run(args, capture_output=True, timeout=180)
-    except (OSError, subprocess.TimeoutExpired):
-        return "pip run မရပါ"
-    return (p.stdout + p.stderr).decode("utf-8", "replace")[-20000:]
-
-
-def shell(uid, sysuser, cmd):
-    args = ["docker", "run", "--rm", "--init", "--name", "term-" + uid, *_as_user(sysuser), *_limits(False),
-            "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--read-only", "--tmpfs", "/tmp:size=64m", "-e", "PYTHONPATH=/app/.pylib",
-            "-v", users.user_dir(uid) + ":/app", "-w", "/app", IMAGE,
-            "sh", "-c", 'timeout -s KILL 30 sh -c "$1" 2>&1 | head -c 20000', "sh", cmd]
-    try:
-        p = subprocess.run(args, capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
-        return "Terminal run မရပါ (Docker စစ်ပါ)"
-    return (p.stdout + p.stderr).decode("utf-8", "replace") or "(output မရှိ)"
 
 
 # ---------- clear / delete ----------

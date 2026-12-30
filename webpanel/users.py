@@ -6,7 +6,7 @@ import hashlib, hmac, json, os, re, secrets, subprocess, threading
 USERS_DB = os.environ.get("VPSPANEL_USERS", "/etc/vps-webpanel/users.json")
 SETTINGS_DB = os.environ.get("VPSPANEL_SETTINGS", "/etc/vps-webpanel/settings.json")
 DATA_ROOT = os.environ.get("VPSPANEL_DATA", "/opt/vps-webpanel/users")
-DISK_MB = 1024
+DISK_MB = 2048
 NAME_RE = re.compile(r"^[a-z0-9_]{3,20}$")
 ROLES = ("admin", "developer", "user")
 DEFAULT_SETTINGS = {"signup_open": True, "invite_code": "", "notice": ""}

@@ -23,7 +23,7 @@ input[type=hidden]{display:none}
 header.bar{position:sticky;top:0;z-index:5;
 background:rgba(5,7,13,.95);border-bottom:1px solid var(--line)}
 .bar-in{max-width:1180px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.22em;font-size:16px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.02em;font-size:16px}
 .mark{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;color:#06101c;font-size:16px;
 background:linear-gradient(135deg,var(--c1),var(--c2) 60%,var(--c3));box-shadow:0 6px 24px rgba(139,92,246,.35)}
 nav{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
@@ -39,6 +39,9 @@ body{padding-bottom:80px}
 .acts .btn{width:100%;text-align:center;text-decoration:none;font-size:13px;padding:12px 4px}
 .pill.ok i{width:12px;height:12px;background:transparent!important;border:2px solid rgba(52,211,153,.25);border-top-color:#34d399;border-radius:50%;box-shadow:0 0 8px #34d399;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
+.term{background:#000;color:#4ade80;min-height:240px;max-height:55vh;overflow:auto;border-radius:12px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.svc{display:block;text-decoration:none;color:var(--txt);font-weight:700}.svc b{font-size:30px}
+.card{transition:border-color .2s,transform .2s}a.card:active{transform:scale(.98);border-color:var(--c1)}
 .hello{margin:0 0 14px;font-size:24px}
 .hero{border-radius:22px;padding:20px;margin-bottom:14px;background:linear-gradient(135deg,#1e1b4b,#5b21b6 55%,#0e7490);color:#fff}
 .hero b{display:block;font-size:32px;margin:12px 0 4px}
@@ -193,7 +196,7 @@ def layout(title, content, nonce, nav=""):
 
 
 def _brand():
-    return "<div class=brand><span class=mark>⚡</span>TURBO</div>"
+    return "<div class=brand><span class=mark>⚡</span>Hosting Website</div>"
 
 
 def nav(role, active, csrf):
@@ -210,13 +213,13 @@ def nav(role, active, csrf):
         items += ("<div class=sep></div><a href='/admin#notice'>📢 အသိပေးစာ</a>"
                   "<a href='/admin#signup'>⚙ Signup settings</a>"
                   "<a href='/admin#manage'>👤 အကောင့် စီမံရန်</a>")
-    return ("<div class=brand><span class=mark>⚡</span>TURBO</div><details class=menu>"
+    return ("<div class=brand><span class=mark>⚡</span>Hosting Website</div><details class=menu>"
             "<summary aria-label=Menu>☰</summary><nav>" + items + "<div class=sep></div>" + dev + logout + "</nav></details>"
             + _tabs(role, active))
 
 
 def _tabs(role, active):
-    tabs = [("/", "⌂", "Home", "dash"), ("/manage#deploy", "＋", "Create", ""), ("/files", "▤", "Files", "files"),
+    tabs = [("/", "⌂", "Home", "dash"), ("/manage#deploy", "＋", "Create", ""), ("/files", "▤", "Files", "files"), ("/terminal", ">_", "Terminal", "term"),
             ("/manage#plan", "◉", "Profile", "")]
     if role == "admin":
         tabs.append(("/admin", "⚙", "Admin", "admin"))
@@ -265,7 +268,7 @@ def login_page(err, nonce, signup_open):
             "<label>Password</label><input type=password name=pw autocomplete=current-password required>"
             "<button class='btn pri' style='width:100%;margin-top:6px'>Login</button></form>"
             + lnk + "</div></div>")
-    return layout("TURBO · Login", body, nonce)
+    return layout("Hosting Website · Login", body, nonce)
 
 
 def signup_page(err, nonce, need_invite, prefill=""):
@@ -284,7 +287,7 @@ def signup_page(err, nonce, need_invite, prefill=""):
             "<button class='btn pri' style='width:100%%;margin-top:6px'>အကောင့်ဖွင့်မယ်</button></form>"
             "<div class=sep></div><div class=lnk>အကောင့်ရှိပြီးသားလား? <a href=/login>Login</a></div>"
             "</div></div>") % (esc(prefill), inv)
-    return layout("TURBO · Sign up", body, nonce)
+    return layout("Hosting Website · Sign up", body, nonce)
 
 
 def dashboard(n, role, bot, state, logs, flash, csrf, nonce, v, plan):
@@ -334,7 +337,15 @@ def dashboard(n, role, bot, state, logs, flash, csrf, nonce, v, plan):
     body = (_flash(flash) + status +
             "<div class=grid2><div>" + logs_html + rings + "</div>"
             "<div>" + upload + plan_html + "</div></div>")
-    return layout("TURBO · Bot %d" % n, body, nonce, nav(role, "", csrf))
+    return layout("Hosting Website · Bot %d" % n, body, nonce, nav(role, "", csrf))
+
+
+def terminal_page(role, cmd, result, csrf, nonce):
+    body = ("<h1>Terminal</h1><p class=mut>RAM 1 GB · CPU 0.5 · 30 စက္ကန့် · internet မရ</p><div class=card>"
+            "<pre class=term>$ %s\n%s</pre><form method=post action=/terminal><input type=hidden name=csrf value='%s'>"
+            "<input name=cmd maxlength=500 placeholder='ls -la' autocomplete=off autocapitalize=off required>"
+            "<div class=btns><button class='btn pri'>Run ▶</button></div></form></div>") % (esc(cmd), esc(result), esc(csrf))
+    return layout("Hosting Website · Terminal", body, nonce, nav(role, "term", csrf))
 
 
 def home_page(user, role, bots, flash, csrf, nonce, v):
@@ -353,9 +364,13 @@ def home_page(user, role, bots, flash, csrf, nonce, v):
                 run, len(bots), esc(v["server_up"]), esc(v["server_time"]))
             + "<div class=stats><div class=card><b>👥 %d</b><span class=mut>စုစုပေါင်း User</span></div>"
               "<div class=card><b>%d</b><span class=mut>အခု သုံးနေသူ</span></div></div>" % (v["total"], v["online"])
+            + "<div class=eyebrow>Services</div><div class=stats>"
+              "<a class='card svc' href='/site/%s/'><b>🌐</b>My website</a>"
+              "<a class='card svc' href='/terminal'><b>⌨️</b>Terminal</a></div>"
+              "<p class=mut>Files ထဲမှာ index.html ဖန်တီးရင် website လွှင့်ပြီးသား ဖြစ်ပါမယ်</p>" % esc(user)
             + "<div class=eyebrow>Your bots</div>" + cards +
             "<div class=card>🎧 အကူအညီလိုပါသလား? <a class=link href='%s' target=_blank rel=noopener>Get help ↗</a></div>" % CHANNEL)
-    return layout("TURBO · Home", body, nonce, nav(role, "dash", csrf))
+    return layout("Hosting Website · Home", body, nonce, nav(role, "dash", csrf))
 
 
 def files_page(rows, flash, csrf, nonce, role, user):
@@ -371,7 +386,7 @@ def files_page(rows, flash, csrf, nonce, role, user):
            "<div class=btns><button class='btn pri'>ဖန်တီးမယ်</button></div></form></div>") % esc(csrf)
     body = (_flash(flash) + "<h1>My files</h1><p class=sub>သင့် disk ထဲရှိ ဖိုင်များ — .py .txt .json .md .csv</p>"
             "<div class=card>" + table + "</div>" + new)
-    return layout("TURBO · Files", body, nonce, nav(role, "files", csrf))
+    return layout("Hosting Website · Files", body, nonce, nav(role, "files", csrf))
 
 
 def edit_page(name, content, flash, csrf, nonce, role, running):
@@ -393,7 +408,7 @@ def edit_page(name, content, flash, csrf, nonce, role, running):
             "<label>ဖိုင်နာမည်ကို ထပ်ရိုက်ပြီး အတည်ပြုပါ</label><input name=confirm required>"
             "<div class=btns><button class='btn dng'>ဖိုင်ဖျက်မယ်</button></div></form></div>") % (
         esc(csrf), esc(name), esc(content), note, esc(csrf), esc(name))
-    return layout("TURBO · Edit " + name, body, nonce, nav(role, "files", csrf))
+    return layout("Hosting Website · Edit " + name, body, nonce, nav(role, "files", csrf))
 
 
 def admin_page(rows, cfg, flash, csrf, nonce, role):
@@ -443,9 +458,9 @@ def admin_page(rows, cfg, flash, csrf, nonce, role):
     body = (_flash(flash) + "<h1>Admin</h1><p class=sub>အကောင့်များ၊ role နှင့် signup ဆက်တင်</p>"
             "<div class=grid2><div><div class=eyebrow>Users</div><div class=card>" + table + "</div>" + manage + "</div>"
             "<div>" + note + settings_card + create + "</div></div>")
-    return layout("TURBO · Admin", body, nonce, nav(role, "admin", csrf))
+    return layout("Hosting Website · Admin", body, nonce, nav(role, "admin", csrf))
 
 
 def msg_page(text, nonce):
-    return layout("TURBO", "<div class=auth><div class=card>" + _brand() +
+    return layout("Hosting Website", "<div class=auth><div class=card>" + _brand() +
                   "<p class=sub>%s</p></div></div>" % esc(text), nonce)

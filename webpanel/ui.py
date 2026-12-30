@@ -37,6 +37,8 @@ body{padding-bottom:80px}
 .tiles div{background:rgba(0,0,0,.3);border-radius:12px;padding:8px 10px;font-size:12px}.tiles b{display:block;font-size:14px}
 .acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
 .acts .btn{width:100%;text-align:center;text-decoration:none;font-size:13px;padding:12px 4px}
+.pill.ok i{width:12px;height:12px;background:transparent!important;border:2px solid rgba(52,211,153,.25);border-top-color:#34d399;border-radius:50%;box-shadow:0 0 8px #34d399;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .hello{margin:0 0 14px;font-size:24px}
 .hero{border-radius:22px;padding:20px;margin-bottom:14px;background:linear-gradient(135deg,#1e1b4b,#5b21b6 55%,#0e7490);color:#fff}
 .hero b{display:block;font-size:32px;margin:12px 0 4px}
@@ -349,6 +351,8 @@ def home_page(user, role, bots, flash, csrf, nonce, v):
             + notice +
             "<div class=hero>Hosting status<b>%d / %d Online</b>Uptime %s · %s</div>" % (
                 run, len(bots), esc(v["server_up"]), esc(v["server_time"]))
+            + "<div class=stats><div class=card><b>👥 %d</b><span class=mut>စုစုပေါင်း User</span></div>"
+              "<div class=card><b>%d</b><span class=mut>အခု သုံးနေသူ</span></div></div>" % (v["total"], v["online"])
             + "<div class=eyebrow>Your bots</div>" + cards +
             "<div class=card>🎧 အကူအညီလိုပါသလား? <a class=link href='%s' target=_blank rel=noopener>Get help ↗</a></div>" % CHANNEL)
     return layout("TURBO · Home", body, nonce, nav(role, "dash", csrf))

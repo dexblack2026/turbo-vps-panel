@@ -283,12 +283,12 @@ class H(BaseHTTPRequestHandler):
                     runner.write_file(base["uid"], base["sysuser"], f, starter[f].encode("utf-8"))
                 s["slot"] = 1
                 return self.go("/edit?f=" + f)
+            s["slot"] = 1  # ဒီ page ကနေ ဖန်တီး/ပြင်တာ website folder ထဲ ဝင်ရမယ်
+            files = [x for x in runner.list_files(base["uid"]) if x[0].endswith((".html", ".css", ".js", ".svg"))]
             dom = users.settings().get("site_domain", "")
             url = ("https://%s.%s/" % (s["user"].replace("_", "-"), dom)) if dom else (
                 "https://%s/site/%s/" % (self.headers.get("Host", ""), s["user"]))
-            return self.out(200, ui.website_page(rec["role"], url, "index.html" in names, s["csrf"], nonce), nonce=nonce)
-        if path == "/terminal":
-            return self.out(200, ui.terminal_page(rec["role"], "", "", s["csrf"], nonce), nonce=nonce)
+            return self.out(200, ui.website_page(rec["role"], url, "index.html" in names, s["csrf"], nonce, files), nonce=nonce)
         if path == "/manage":
             return self.out(200, ui.dashboard(rec.get("slot", 1), rec["role"], rec.get("bot", {}),
                                               runner.state(uid), runner.tail_log(uid),
@@ -339,7 +339,6 @@ class H(BaseHTTPRequestHandler):
                   "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs,
                   "/admin/manage": self.admin_manage,
                   "/admin/notice": self.admin_notice,
-                  "/terminal": self.terminal,
                   "/admin/domain": self.admin_domain}
         fn = routes.get(path)
         if not fn:
@@ -582,33 +581,13 @@ class H(BaseHTTPRequestHandler):
             set_flash(s, "bad", "မအောင်မြင်ပါ (log ကြည့်ပါ)")
         self.go("/admin")
 
-    def terminal(self, s, rec):
-        f = self.form()
-        if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
-            return self.out(403, "CSRF", ctype="text/plain")
-        cmd = f.get("cmd", "").strip()[:500]
-        words = cmd.split()
-        if words[:1] == ["nano"] and len(words) == 2:  # nano = web editor
-            try:
-                name = runner.safe_name(words[1])
-            except runner.RunError:
-                result = "ဖိုင်နာမည် မမှန်ပါ"
-            else:
-                if name not in str(runner.list_files(rec["uid"])):
-                    runner.write_file(rec["uid"], rec["sysuser"], name, b"")
-                return self.go("/edit?f=" + name)
-        elif words[:2] == ["pip", "install"]:
-            result = runner.pip_install(rec["uid"], rec["sysuser"], words[2:])
-        else:
-            result = runner.shell(rec["uid"], rec["sysuser"], cmd) if cmd else ""
-        nonce = secrets.token_urlsafe(16)
-        self.out(200, ui.terminal_page(rec["role"], cmd, result, s["csrf"], nonce), nonce=nonce)
-
     def site(self, path):
         """user website: /site/<username>/<file>  (sandbox — panel cookie ကို မထိနိုင်)"""
         parts = path.split("/")
         types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
-        name = parts[3] if len(parts) == 4 and parts[3] else "index.html"
+        name = "/".join(parts[3:])
+        if not name or name.endswith("/"):
+            name += "index.html"
         ext = os.path.splitext(name)[1]
         rec = users.get(parts[2]) if len(parts) > 2 else None
         if len(parts) == 3:  # relative link အလုပ်လုပ်ဖို့ / ထည့်

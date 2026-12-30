@@ -163,7 +163,7 @@ def plan_of(s, rec):
     if users.is_unlimited(rec):
         return {"username": s["user"], "role": rec["role"], "ram": "Unlimited",
                 "cpu": "Unlimited", "disk": "Unlimited", "tasks": "Unlimited"}
-    return {"username": s["user"], "role": rec["role"], "ram": "512 MB",
+    return {"username": s["user"], "role": rec["role"], "ram": "1 GB",
             "cpu": "0.5 core", "disk": f"{users.DISK_MB} MB", "tasks": str(runner.TASKS)}
 
 
@@ -225,6 +225,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         path, q = url.path, parse_qs(url.query)
+        if path.startswith("/site/"):
+            return self.site(path)
         nonce = secrets.token_urlsafe(16)
         if path == "/login":
             return self.out(200, ui.login_page(q.get("e", [""])[0], nonce,
@@ -260,6 +262,8 @@ class H(BaseHTTPRequestHandler):
                 return self.go("/")
             s["slot"] = n
             return self.go("/manage")
+        if path == "/terminal":
+            return self.out(200, ui.terminal_page(rec["role"], "", "", s["csrf"], nonce), nonce=nonce)
         if path == "/manage":
             return self.out(200, ui.dashboard(rec.get("slot", 1), rec["role"], rec.get("bot", {}),
                                               runner.state(uid), runner.tail_log(uid),
@@ -309,7 +313,8 @@ class H(BaseHTTPRequestHandler):
                   "/admin/create": self.admin_create, "/admin/role": self.admin_role,
                   "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs,
                   "/admin/manage": self.admin_manage,
-                  "/admin/notice": self.admin_notice}
+                  "/admin/notice": self.admin_notice,
+                  "/terminal": self.terminal}
         fn = routes.get(path)
         if not fn:
             return self.out(404, "not found", ctype="text/plain")
@@ -550,6 +555,39 @@ class H(BaseHTTPRequestHandler):
         except (ValueError, OSError, subprocess.CalledProcessError):
             set_flash(s, "bad", "မအောင်မြင်ပါ (log ကြည့်ပါ)")
         self.go("/admin")
+
+    def terminal(self, s, rec):
+        f = self.form()
+        if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "CSRF", ctype="text/plain")
+        cmd = f.get("cmd", "").strip()[:500]
+        result = runner.shell(rec["uid"], rec["sysuser"], cmd) if cmd else ""
+        nonce = secrets.token_urlsafe(16)
+        self.out(200, ui.terminal_page(rec["role"], cmd, result, s["csrf"], nonce), nonce=nonce)
+
+    def site(self, path):
+        """user website: /site/<username>/<file>  (sandbox — panel cookie ကို မထိနိုင်)"""
+        parts = path.split("/")
+        types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".svg": "image/svg+xml"}
+        name = parts[3] if len(parts) == 4 and parts[3] else "index.html"
+        ext = os.path.splitext(name)[1]
+        rec = users.get(parts[2]) if len(parts) > 2 else None
+        if len(parts) == 3:  # relative link အလုပ်လုပ်ဖို့ / ထည့်
+            return self.go(path + "/")
+        try:
+            if not rec or rec.get("banned") or ext not in types:
+                raise OSError
+            data = runner.read_file(rec["uid"], name).encode("utf-8")
+        except (OSError, runner.RunError):
+            return self.out(404, "not found", ctype="text/plain")
+        self.send_response(200)
+        self.send_header("Content-Type", types[ext] + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(data)
 
     def admin_notice(self, s, rec):
         f = self.form()

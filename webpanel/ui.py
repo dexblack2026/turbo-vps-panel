@@ -203,7 +203,7 @@ def nav(role, active, csrf):
     links = [("/", "Dashboard", "dash"), ("/files", "Files", "files")]
     if role == "admin":
         links.append(("/admin", "Admin", "admin"))
-    items = "".join("<a href='%s'%s>%s</a>" % (h, " class=on" if k == active else "", n)
+    items = "".join("<a href='%s'%s>%s</a>" % (h, " class=on" if k and k == active else "", n)
                     for h, n, k in links)
     dev = "<a class=dev href='%s' target=_blank rel=noopener>Developer TURBO</a>" % CHANNEL
     logout = ("<form class=logout method=post action=/logout>"
@@ -219,12 +219,12 @@ def nav(role, active, csrf):
 
 
 def _tabs(role, active):
-    tabs = [("/", "⌂", "Home", "dash"), ("/manage#deploy", "＋", "Create", ""), ("/files", "▤", "Files", "files"), ("/terminal", ">_", "Terminal", "term"),
+    tabs = [("/", "⌂", "Home", "dash"), ("/manage#deploy", "＋", "Create", ""), ("/files", "▤", "Files", "files"),
             ("/manage#plan", "◉", "Profile", "")]
     if role == "admin":
         tabs.append(("/admin", "⚙", "Admin", "admin"))
     return "<div class=tabs>" + "".join(
-        "<a href='%s'%s><i>%s</i>%s</a>" % (h, " class=on" if k == active else "", i, n)
+        "<a href='%s'%s><i>%s</i>%s</a>" % (h, " class=on" if k and k == active else "", i, n)
         for h, i, n, k in tabs) + "</div>"
 
 
@@ -340,26 +340,25 @@ def dashboard(n, role, bot, state, logs, flash, csrf, nonce, v, plan):
     return layout("Hosting Website · Bot %d" % n, body, nonce, nav(role, "", csrf))
 
 
-def website_page(role, url, live, csrf, nonce):
+def website_page(role, url, live, csrf, nonce, rows):
     files = "".join("<a class=btn href='/website/edit?f=%s'>✎ %s</a>" % (f, f) for f in ("index.html", "style.css", "script.js"))
+    listing = "".join("<div class=row style='margin:8px 0'><span style='overflow-wrap:anywhere'>📄 %s</span>"
+                      "<span class=spacer></span><a class='btn sm' href='/edit?f=%s'>✎ ပြင်မယ်</a></div>"
+                      % (esc(n), esc(n)) for n, _ in rows) or "<p class=mut>ဖိုင် မရှိသေးပါ</p>"
+    manager = ("<div class=eyebrow>📁 ကျွန်ုပ်၏ code ဖိုင်များ</div><div class=card>%s</div>"
+               "<div class=card style='margin-top:12px'><form method=post action=/newfile><input type=hidden name=csrf value='%s'>"
+               "<label>ဖိုင်အသစ် (ဥပမာ about.html, css/main.css)</label><input name=name required autocapitalize=off>"
+               "<div class=btns><button class='btn pri'>＋ ဖန်တီးမယ်</button></div></form></div>") % (listing, esc(csrf))
     body = ("<div class=row><a class='btn sm' href='/'>←</a><h1 style='margin:0'>My website</h1></div>"
             "<div class=card style='margin-top:14px'><div class=row><b>🌐 Domain</b><span class=spacer></span>"
             "<span class='pill %s'><i></i>%s</span></div>"
             "<p style='overflow-wrap:anywhere'><a class=link href='%s' target=_blank rel=noopener>%s</a></p>"
             "<a class='btn pri cta' href='%s' target=_blank rel=noopener>Website ဖွင့်မယ် ↗</a></div>"
-            "<div class=eyebrow>ပြင်ရန်</div><div class='card acts'>%s</div>"
+            "<div class=eyebrow>အမြန်ပြင်ရန်</div><div class='card acts'>%s</div>%s"
             "<p class=mut>ပြင်ပြီး Save နှိပ်ရင် website မှာ တန်းပြောင်းပါမယ်</p>") % (
         "ok" if live else "bad", "Running" if live else "index.html မရှိသေး",
-        esc(url), esc(url), esc(url), files)
+        esc(url), esc(url), esc(url), files, manager)
     return layout("Hosting Website · My website", body, nonce, nav(role, "", csrf))
-
-
-def terminal_page(role, cmd, result, csrf, nonce):
-    body = ("<h1>Terminal</h1><p class=mut>RAM 1 GB · CPU 0.5 · 30 စက္ကန့် · internet ကို pip install မှာပဲ ရ · nano ဖိုင်နာမည်</p><div class=card>"
-            "<pre class=term>$ %s\n%s</pre><form method=post action=/terminal><input type=hidden name=csrf value='%s'>"
-            "<input name=cmd maxlength=500 placeholder='ls -la' autocomplete=off autocapitalize=off required>"
-            "<div class=btns><button class='btn pri'>Run ▶</button></div></form></div>") % (esc(cmd), esc(result), esc(csrf))
-    return layout("Hosting Website · Terminal", body, nonce, nav(role, "term", csrf))
 
 
 def home_page(user, role, bots, flash, csrf, nonce, v):
@@ -378,9 +377,9 @@ def home_page(user, role, bots, flash, csrf, nonce, v):
                 run, len(bots), esc(v["server_up"]), esc(v["server_time"]))
             + "<div class=stats><div class=card><b>👥 %d</b><span class=mut>စုစုပေါင်း User</span></div>"
               "<div class=card><b>%d</b><span class=mut>အခု သုံးနေသူ</span></div></div>" % (v["total"], v["online"])
-            + "<div class=eyebrow>Services</div><div class=stats>"
+            + "<div class=eyebrow>Services</div><div>"
               "<a class='card svc' href='/website'><b>🌐</b>My website</a>"
-              "<a class='card svc' href='/terminal'><b>⌨️</b>Terminal</a></div>"
+              "</div>"
               "<p class=mut>Files ထဲမှာ index.html ဖန်တီးရင် website လွှင့်ပြီးသား ဖြစ်ပါမယ်</p>" 
             + "<div class=eyebrow>Your bots</div>" + cards +
             "<div class=card>🎧 အကူအညီလိုပါသလား? <a class=link href='%s' target=_blank rel=noopener>Get help ↗</a></div>" % CHANNEL)
@@ -395,7 +394,7 @@ def files_page(rows, flash, csrf, nonce, role, user):
              % trs) if rows else "<p class=mut>ဖိုင် မရှိသေးပါ။ အောက်မှာ အသစ်ဖန်တီးပါ။</p>"
     new = ("<div class=eyebrow>ဖိုင်အသစ်</div><div class=card>"
            "<form method=post action=/newfile><input type=hidden name=csrf value='%s'>"
-           "<label>ဖိုင်နာမည် (ဥပမာ bot.py, config.json)</label>"
+           "<label>ဖိုင်နာမည် (folder ထဲဆိုရင် css/style.css)</label>"
            "<input name=name required placeholder='bot.py'>"
            "<div class=btns><button class='btn pri'>ဖန်တီးမယ်</button></div></form></div>") % esc(csrf)
     body = (_flash(flash) + "<h1>My files</h1><p class=sub>သင့် disk ထဲရှိ ဖိုင်များ — .py .txt .json .md .csv</p>"

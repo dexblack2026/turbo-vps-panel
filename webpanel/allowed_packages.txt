@@ -19,3 +19,6 @@ PyJWT
 qrcode
 yt-dlp
 openai
+pymongo
+aiosqlite
+gTTS

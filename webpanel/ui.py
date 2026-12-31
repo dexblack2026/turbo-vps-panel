@@ -141,20 +141,14 @@ JS = r"""
       var f = document.getElementById('file').files[0];
       if (!f) { out.textContent = '.py ဖိုင် ရွေးပါ'; return; }
       btn.disabled = true;
-      out.textContent = 'စစ်ဆေးပြီး install လုပ်နေပါတယ်… ခဏစောင့်ပါ';
+      out.textContent = 'တင်နေပါတယ်…';
       try {
-        var body = {
-          csrf: document.getElementById('csrf').value,
-          filename: f.name,
-          source: await f.text(),
-          token: document.getElementById('token').value,
-          chat_id: document.getElementById('chat').value
-        };
+        var body = {csrf: document.getElementById('csrf').value, filename: f.name, source: await f.text()};
         var r = await fetch('/api/upload', {method: 'POST',
           headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
         var j = await r.json();
         out.textContent = j.message;
-        if (j.ok) setTimeout(function () { location.reload(); }, 1000);
+        if (j.ok) location.href = '/files';
       } catch (e) {
         out.textContent = 'Error: ' + e;
       } finally {
@@ -324,16 +318,12 @@ def dashboard(n, role, bot, state, logs, flash, csrf, nonce, v, plan):
                  + kv("Username", plan["username"]) + kv("Role", plan["role"])
                  + kv("RAM", plan["ram"]) + kv("CPU", plan["cpu"])
                  + kv("Disk", plan["disk"]) + kv("Process", plan["tasks"]) + "</div>")
-    upload = ("<div class=eyebrow id=deploy>Bot deploy</div><div class=card>"
+    upload = ("<div class=eyebrow id=deploy>① ဖိုင်တင်ရန်</div><div class=card>"
               "<input type=hidden id=csrf value='%s'>"
-              "<label>.py ဖိုင်</label><input type=file id=file accept=.py>"
-              "<label>Bot token</label><input id=token type=password autocomplete=off "
-              "placeholder='ပြောင်းချင်မှသာ ထည့်ပါ'>"
-              "<label>Chat ID (optional)</label><input id=chat>"
-              "<div class=btns><button id=up class='btn pri'>Scan · Install · Run</button></div>"
+              "<input type=file id=file accept='.py,.txt,.json,.html,.css,.js'>"
+              "<div class=btns><button id=up class='btn pri'>ဖိုင်တင်မယ်</button></div>"
               "<p id=msg class=mut style='margin:10px 0 0'></p>"
-              "<p class=mut style='margin:10px 0 0;font-size:13px'>ဖိုင်ကို edit ပြင်ချင်ရင် Files မှာ ပြင်နိုင်ပါတယ်။</p>"
-              "</div>") % esc(csrf)
+              "<p class=mut>② တင်ပြီးရင် Files ထဲမှာ စစ်၊ ပြင်ပြီး Run ပါ</p></div>") % esc(csrf)
     body = (_flash(flash) + status +
             "<div class=grid2><div>" + logs_html + rings + "</div>"
             "<div>" + upload + plan_html + "</div></div>")
@@ -405,13 +395,20 @@ def files_page(rows, flash, csrf, nonce, role, user):
                   % (esc(n), _size(sz), esc(n)) for n, sz in rows)
     table = ("<div class=tbl><table><tr><th>File</th><th>Size</th><th></th></tr>%s</table></div>"
              % trs) if rows else "<p class=mut>ဖိုင် မရှိသေးပါ။ အောက်မှာ အသစ်ဖန်တီးပါ။</p>"
+    opts = "".join("<option>%s</option>" % esc(n) for n, _ in rows if n.endswith(".py"))
+    run = ("<div class=eyebrow>② Bot run ရန်</div><div class=card><form method=post action=/run>"
+           "<input type=hidden name=csrf value='%s'><label>ဖိုင်ရွေးပါ</label><select name=name required>%s</select>"
+           "<label>Bot token</label><input name=token type=password autocomplete=off placeholder='ပထမအကြိမ် သို့ ပြောင်းချင်မှ'>"
+           "<label>Chat ID (optional)</label><input name=chat_id>"
+           "<div class=btns><button class='btn pri'>▶ Scan · Install · Run</button></div></form></div>") % (
+        esc(csrf), opts) if opts else ""
     new = ("<div class=eyebrow>ဖိုင်အသစ်</div><div class=card>"
            "<form method=post action=/newfile><input type=hidden name=csrf value='%s'>"
            "<label>ဖိုင်နာမည် (folder ထဲဆိုရင် css/style.css)</label>"
            "<input name=name required placeholder='bot.py'>"
            "<div class=btns><button class='btn pri'>ဖန်တီးမယ်</button></div></form></div>") % esc(csrf)
     body = (_flash(flash) + "<h1>My files</h1><p class=sub>သင့် disk ထဲရှိ ဖိုင်များ — .py .txt .json .md .csv</p>"
-            "<div class=card>" + table + "</div>" + new)
+            "<div class=card>" + table + "</div>" + run + new)
     return layout("Hosting Website · Files", body, nonce, nav(role, "files", csrf))
 
 

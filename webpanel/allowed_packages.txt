@@ -22,3 +22,5 @@ openai
 pymongo
 aiosqlite
 gTTS
+flask
+psutil

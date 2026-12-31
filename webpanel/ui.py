@@ -361,6 +361,18 @@ def website_page(role, url, live, csrf, nonce, rows):
     return layout("Hosting Website · My website", body, nonce, nav(role, "", csrf))
 
 
+def _health(h):
+    worst = max(h.values())
+    label, cls = ("ကောင်းမွန်", "ok") if worst < 70 else (("သတိထား", "bad") if worst < 90 else ("အန္တရာယ်ရှိ", "bad"))
+    bars = "".join(
+        "<div class=kv><span>%s</span><b>%d%%</b></div><div style='height:8px;border-radius:9px;background:#222838'>"
+        "<div style='height:8px;border-radius:9px;width:%d%%;background:%s'></div></div>" % (
+            n, h[k], h[k], "#34d399" if h[k] < 70 else ("#fbbf24" if h[k] < 90 else "#fb7185"))
+        for n, k in (("CPU", "cpu"), ("RAM", "ram"), ("Disk", "disk")))
+    return ("<div class=eyebrow>Server ကျန်းမာရေး</div><div class=card style='margin-bottom:14px'>"
+            "<span class='pill %s'><i></i>%s</span>%s</div>") % (cls, label, bars)
+
+
 def home_page(user, role, bots, flash, csrf, nonce, v):
     cards = "".join(
         "<a class='card botc' href='/bot?n=%d'><div class=row><b>🤖 Bot %d</b><span class=spacer></span>"
@@ -377,6 +389,7 @@ def home_page(user, role, bots, flash, csrf, nonce, v):
                 run, len(bots), esc(v["server_up"]), esc(v["server_time"]))
             + "<div class=stats><div class=card><b>👥 %d</b><span class=mut>စုစုပေါင်း User</span></div>"
               "<div class=card><b>%d</b><span class=mut>အခု သုံးနေသူ</span></div></div>" % (v["total"], v["online"])
+            + _health(v["health"])
             + "<div class=eyebrow>Services</div><div>"
               "<a class='card svc' href='/website'><b>🌐</b>My website</a>"
               "</div>"
@@ -472,6 +485,11 @@ def admin_page(rows, cfg, flash, csrf, nonce, role):
              "<input type=hidden name=csrf value='%s'><label>Domain (ဥပမာ arsar.de5.net)</label>"
              "<input name=domain value='%s'><div class=btns><button class='btn pri'>သိမ်းမယ်</button></div></form></div>") % (
         esc(csrf), esc(cfg.get("site_domain", "")))
+    note += ("<div class=eyebrow>Package ထပ်ထည့်ရန်</div><div class=card><form method=post action=/admin/packages>"
+             "<input type=hidden name=csrf value='%s'><label>တစ်ကြောင်း တစ်ခု (ဥပမာ pymongo)</label>"
+             "<textarea name=packages rows=5 style='width:100%%;min-height:110px'>%s</textarea>"
+             "<div class=btns><button class='btn pri'>သိမ်းမယ်</button></div></form></div>") % (
+        esc(csrf), esc(cfg.get("extra_packages", "")))
     body = (_flash(flash) + "<h1>Admin</h1><p class=sub>အကောင့်များ၊ role နှင့် signup ဆက်တင်</p>"
             "<div class=grid2><div><div class=eyebrow>Users</div><div class=card>" + table + "</div>" + manage + "</div>"
             "<div>" + note + settings_card + create + "</div></div>")

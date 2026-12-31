@@ -9,7 +9,7 @@ DATA_ROOT = os.environ.get("VPSPANEL_DATA", "/opt/vps-webpanel/users")
 DISK_MB = 2048
 NAME_RE = re.compile(r"^[a-z0-9_]{3,20}$")
 ROLES = ("admin", "developer", "user")
-DEFAULT_SETTINGS = {"signup_open": True, "invite_code": "", "notice": "", "site_domain": "", "panel_host": ""}
+DEFAULT_SETTINGS = {"signup_open": True, "invite_code": "", "notice": "", "site_domain": "", "extra_packages": "", "panel_host": ""}
 _LOCK = threading.RLock()
 
 

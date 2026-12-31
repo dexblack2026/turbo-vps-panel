@@ -351,7 +351,7 @@ class H(BaseHTTPRequestHandler):
             if path.startswith("/api/"):
                 return self.out(401, '{"ok": false, "message": "login လိုပါတယ်"}', "application/json")
             return self.go("/login")
-        routes = {"/api/upload": self.api_upload, "/action": self.action, "/save": self.save_file,
+        routes = {"/api/upload": self.api_upload, "/run": self.run_file, "/action": self.action, "/save": self.save_file,
                   "/newfile": self.new_file, "/delete": self.delete_file,
                   "/admin/create": self.admin_create, "/admin/role": self.admin_role,
                   "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs,
@@ -418,30 +418,43 @@ class H(BaseHTTPRequestHandler):
             return reply(400, False, "request မမှန်ပါ")
         if not hmac.compare_digest(str(body.get("csrf", "")), s["csrf"]):
             return reply(403, False, "Session expired — refresh လုပ်ပါ")
-        fname = os.path.basename(str(body.get("filename", "")))
-        if not fname.endswith(".py") or len(fname) > 100:
-            return reply(400, False, "`.py` ဖိုင်သာ လက်ခံပါတယ်")
         source = str(body.get("source", "")).encode("utf-8")
-        token = str(body.get("token", "")).strip()
-        chat = str(body.get("chat_id", "")).strip()
+        if len(source) > scanner.MAX_BYTES:
+            return reply(400, False, "ဖိုင် 256 KB ထက်ကြီးနေတယ်")
         try:
-            packages = scanner.scan(source, allowed())
-        except scanner.ScanError as e:
-            return reply(400, False, str(e))
-        if not token and not rec.get("bot", {}).get("has_token"):
-            return reply(400, False, "Bot token ထည့်ပါ")
+            name = runner.safe_name(os.path.basename(str(body.get("filename", ""))))
+            with INSTALL_LOCK:
+                runner.write_file(rec["uid"], rec["sysuser"], name, source)
+        except (runner.RunError, OSError):
+            return reply(400, False, "ဖိုင်နာမည်မှာ space/အထူးစာလုံး မပါရပါ")
+        reply(200, True, name + " တင်ပြီးပါပြီ")
+
+    def run_file(self, s, rec):
+        f = self.form()
+        if not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "CSRF", ctype="text/plain")
+        token = f.get("token", "").strip()
+        has_token = bool(token) or rec.get("bot", {}).get("has_token", False)
         uid, sysuser = rec["uid"], rec["sysuser"]
-        with INSTALL_LOCK:
-            try:
+        try:
+            name = runner.safe_name(f.get("name", ""))
+            if not name.endswith(".py"):
+                raise runner.RunError(".py ဖိုင်သာ run လို့ရပါတယ်")
+            source = runner.read_file(uid, name).encode("utf-8")
+            packages = scanner.scan(source, allowed())
+            if not has_token:
+                raise runner.RunError("Bot token ထည့်ပါ")
+            with INSTALL_LOCK:
                 if token:
-                    runner.write_env(uid, token, chat)
+                    runner.write_env(uid, token, f.get("chat_id", "").strip())
                 runner.prepare(uid, sysuser, source, packages)
                 self._start(rec)
-            except runner.RunError as e:
-                return reply(500, False, str(e))
-        users.update_bot(s["user"], n=rec.get("slot", 1), packages=packages, enabled=True,
-                         has_token=bool(token) or rec.get("bot", {}).get("has_token", False))
-        reply(200, True, f"Scan OK · package {len(packages)} ခု install ပြီး bot run နေပါပြီ")
+        except (runner.RunError, scanner.ScanError, OSError) as e:
+            set_flash(s, "bad", str(e))
+            return self.go("/files")
+        users.update_bot(s["user"], n=rec.get("slot", 1), packages=packages, enabled=True, has_token=has_token)
+        set_flash(s, "ok", name + " run နေပါပြီ")
+        self.go("/manage")
 
     def action(self, s, rec):
         f = self.form()

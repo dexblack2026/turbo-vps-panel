@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """TURBO Web Panel: signup/login, bot hosting, file editor, resource stats, admin."""
+import shutil
 import hmac, json, os, secrets, subprocess, sys, threading, time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -125,6 +126,23 @@ def people():
     return {"total": len(users.list_users()), "online": len(online)}
 
 
+def health():
+    """VPS တစ်ခုလုံးရဲ့ အသုံးပြုနှုန်း %"""
+    cpu = min(100, round(os.getloadavg()[0] / (os.cpu_count() or 1) * 100))
+    try:
+        with open("/proc/meminfo") as f:
+            m = {l.split(":")[0]: int(l.split()[1]) for l in f}
+        ram = round((1 - m["MemAvailable"] / m["MemTotal"]) * 100)
+    except (OSError, KeyError):
+        ram = 0
+    d = shutil.disk_usage("/")
+    return {"cpu": cpu, "ram": ram, "disk": round(d.used / d.total * 100)}
+
+
+def allowed():
+    return ALLOWED | {scanner.norm(x) for x in users.settings().get("extra_packages", "").split()}
+
+
 def server_info():
     now = time.gmtime(time.time() + 6.5 * 3600)  # Myanmar time (UTC+6:30)
     try:
@@ -148,7 +166,7 @@ def view(rec):
     mem_pct = min(100.0, mem / mem_cap * 100)
     disk_pct = min(100.0, used / disk_cap * 100) if disk_cap else 0.0
     return {
-        **server_info(), **people(), "domain": users.settings().get("site_domain", ""), "notice": users.settings()["notice"],
+        **server_info(), **people(), "health": health(), "domain": users.settings().get("site_domain", ""), "notice": users.settings()["notice"],
         "unlimited": unlimited, "running": st.get("running", False),
         "cpu_pct": round(cpu, 1), "cpu_center": f"{cpu:.0f}%",
         "cpu_detail": "of host" if unlimited else f"{cpu:.1f}% of 0.5 core",
@@ -339,7 +357,8 @@ class H(BaseHTTPRequestHandler):
                   "/admin/settings": self.admin_settings, "/logs/clear": self.clear_logs,
                   "/admin/manage": self.admin_manage,
                   "/admin/notice": self.admin_notice,
-                  "/admin/domain": self.admin_domain}
+                  "/admin/domain": self.admin_domain,
+                  "/admin/packages": self.admin_packages}
         fn = routes.get(path)
         if not fn:
             return self.out(404, "not found", ctype="text/plain")
@@ -406,7 +425,7 @@ class H(BaseHTTPRequestHandler):
         token = str(body.get("token", "")).strip()
         chat = str(body.get("chat_id", "")).strip()
         try:
-            packages = scanner.scan(source, ALLOWED)
+            packages = scanner.scan(source, allowed())
         except scanner.ScanError as e:
             return reply(400, False, str(e))
         if not token and not rec.get("bot", {}).get("has_token"):
@@ -463,7 +482,7 @@ class H(BaseHTTPRequestHandler):
             uid, sysuser = rec["uid"], rec["sysuser"]
             with INSTALL_LOCK:
                 if name.endswith(".py"):
-                    packages = scanner.scan(data, ALLOWED)
+                    packages = scanner.scan(data, allowed())
                     if name == "bot.py":
                         runner.prepare(uid, sysuser, data, packages)
                         users.update_bot(s["user"], n=rec.get("slot", 1), packages=packages)
@@ -606,6 +625,18 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(data)
+
+    def admin_packages(self, s, rec):
+        f = self.form()
+        if rec["role"] != "admin" or not hmac.compare_digest(f.get("csrf", ""), s["csrf"]):
+            return self.out(403, "forbidden", ctype="text/plain")
+        names = f.get("packages", "").split()[:50]
+        if all(n[0].isalnum() and all(c.isalnum() or c in "._-" for c in n) for n in names):
+            users.save_settings(extra_packages="\n".join(names))
+            set_flash(s, "ok", "Package စာရင်း သိမ်းပြီးပါပြီ")
+        else:
+            set_flash(s, "bad", "Package နာမည် မမှန်ပါ")
+        self.go("/admin")
 
     def admin_domain(self, s, rec):
         f = self.form()

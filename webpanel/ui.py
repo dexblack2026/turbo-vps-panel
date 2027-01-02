@@ -42,6 +42,9 @@ body{padding-bottom:80px}
 .term{background:#000;color:#4ade80;min-height:240px;max-height:55vh;overflow:auto;border-radius:12px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .svc{display:block;text-decoration:none;color:var(--txt);font-weight:700}.svc b{font-size:30px}
 .card{transition:border-color .2s,transform .2s}a.card:active{transform:scale(.98);border-color:var(--c1)}
+.card{border-radius:20px;backdrop-filter:blur(10px)}
+.btn{border-radius:14px;transition:transform .15s,filter .15s}.btn:active{transform:scale(.96);filter:brightness(1.2)}
+.ilog{margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 .hello{margin:0 0 14px;font-size:24px}
 .hero{border-radius:22px;padding:20px;margin-bottom:14px;background:linear-gradient(135deg,#1e1b4b,#5b21b6 55%,#0e7490);color:#fff}
 .hero b{display:block;font-size:32px;margin:12px 0 4px}
@@ -139,7 +142,8 @@ JS = r"""
     var out = document.getElementById('msg');
     btn.addEventListener('click', async function () {
       var f = document.getElementById('file').files[0];
-      if (!f) { out.textContent = '.py ဖိုင် ရွေးပါ'; return; }
+      if (!f) { out.textContent = 'ဖိုင် ရွေးပါ'; return; }
+      if (f.size > 2 * 1024 * 1024) { out.textContent = 'ဖိုင် 2 MB ထက် မကြီးရပါ'; return; }
       btn.disabled = true;
       out.textContent = 'တင်နေပါတယ်…';
       try {
@@ -178,7 +182,7 @@ JS = r"""
 
 
 def layout(title, content, nonce, nav=""):
-    foot = ('<div class=foot>Developer · <a href="%s" target=_blank rel=noopener>TURBO</a>'
+    foot = ('<div class=foot>© 2027 Hosting Website<br>Developer · <a href="%s" target=_blank rel=noopener>TURBO</a>'
             ' · t.me/arsar2027</div>') % CHANNEL
     header = ("<header class=bar><div class=bar-in>%s</div></header>" % nav) if nav else ""
     return ("<!doctype html><html lang=my><head><meta charset=utf-8>"
@@ -325,7 +329,7 @@ def dashboard(n, role, bot, state, logs, flash, csrf, nonce, v, plan):
               "<p id=msg class=mut style='margin:10px 0 0'></p>"
               "<p class=mut>② တင်ပြီးရင် Files ထဲမှာ စစ်၊ ပြင်ပြီး Run ပါ</p></div>") % esc(csrf)
     body = (_flash(flash) + status +
-            "<div class=grid2><div>" + logs_html + rings + "</div>"
+            "<div class=grid2><div>" + ("<div class=eyebrow>Install log</div><div class=card><pre class=ilog>%s</pre></div>" % esc(v["install_log"] or "(မရှိသေး)")) + logs_html + rings + "</div>"
             "<div>" + upload + plan_html + "</div></div>")
     return layout("Hosting Website · Bot %d" % n, body, nonce, nav(role, "", csrf))
 

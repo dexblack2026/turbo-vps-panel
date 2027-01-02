@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PORT = int(os.environ.get("VPSPANEL_PORT", "8787"))
 SESSION_TTL = 8 * 3600
 MAX_FAILS, LOCK_SECS = 5, 300
-MAX_BODY = 400_000
+MAX_BODY = 7_000_000  # 2 MB ဖိုင် + encoding
 MB = 1024 * 1024
 ALLOWED = scanner.load_allowlist(os.path.join(HERE, "allowed_packages.txt"))
 
@@ -143,6 +143,22 @@ def allowed():
     return ALLOWED | {scanner.norm(x) for x in users.settings().get("extra_packages", "").split()}
 
 
+def note_install(uid, text):
+    os.makedirs(runner.log_dir(uid), mode=0o700, exist_ok=True)
+    with open(runner.install_log(uid), "a", encoding="utf-8") as f:
+        f.write(time.strftime("[%H:%M:%S] ", time.gmtime(time.time() + 6.5 * 3600)) + text + "\n")
+
+
+def install_text(uid):
+    try:
+        with open(runner.install_log(uid), "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 8000))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
 def server_info():
     now = time.gmtime(time.time() + 6.5 * 3600)  # Myanmar time (UTC+6:30)
     try:
@@ -166,7 +182,7 @@ def view(rec):
     mem_pct = min(100.0, mem / mem_cap * 100)
     disk_pct = min(100.0, used / disk_cap * 100) if disk_cap else 0.0
     return {
-        **server_info(), **people(), "health": health(), "domain": users.settings().get("site_domain", ""), "notice": users.settings()["notice"],
+        **server_info(), **people(), "install_log": install_text(uid), "health": health(), "domain": users.settings().get("site_domain", ""), "notice": users.settings()["notice"],
         "unlimited": unlimited, "running": st.get("running", False),
         "cpu_pct": round(cpu, 1), "cpu_center": f"{cpu:.0f}%",
         "cpu_detail": "of host" if unlimited else f"{cpu:.1f}% of 0.5 core",
@@ -420,7 +436,7 @@ class H(BaseHTTPRequestHandler):
             return reply(403, False, "Session expired — refresh လုပ်ပါ")
         source = str(body.get("source", "")).encode("utf-8")
         if len(source) > scanner.MAX_BYTES:
-            return reply(400, False, "ဖိုင် 256 KB ထက်ကြီးနေတယ်")
+            return reply(400, False, "ဖိုင် 2 MB ထက်ကြီးနေတယ်")
         try:
             name = runner.safe_name(os.path.basename(str(body.get("filename", ""))))
             with INSTALL_LOCK:
@@ -440,6 +456,7 @@ class H(BaseHTTPRequestHandler):
             name = runner.safe_name(f.get("name", ""))
             if not name.endswith(".py"):
                 raise runner.RunError(".py ဖိုင်သာ run လို့ရပါတယ်")
+            note_install(uid, name + " စစ်ဆေးနေသည်")
             source = runner.read_file(uid, name).encode("utf-8")
             packages = scanner.scan(source, allowed())
             if not has_token:
@@ -447,11 +464,14 @@ class H(BaseHTTPRequestHandler):
             with INSTALL_LOCK:
                 if token:
                     runner.write_env(uid, token, f.get("chat_id", "").strip())
+                note_install(uid, "Scan OK · install: " + (", ".join(packages) or "package မလို"))
                 runner.prepare(uid, sysuser, source, packages)
                 self._start(rec)
+                note_install(uid, "✔ Install ပြီး · bot run နေပါပြီ")
         except (runner.RunError, scanner.ScanError, OSError) as e:
+            note_install(uid, "✖ " + str(e))
             set_flash(s, "bad", str(e))
-            return self.go("/files")
+            return self.go("/manage")
         users.update_bot(s["user"], n=rec.get("slot", 1), packages=packages, enabled=True, has_token=has_token)
         set_flash(s, "ok", name + " run နေပါပြီ")
         self.go("/manage")
@@ -490,7 +510,7 @@ class H(BaseHTTPRequestHandler):
             name = runner.safe_name(f.get("name", ""))
             data = f.get("content", "").replace("\r\n", "\n").encode("utf-8")
             if len(data) > scanner.MAX_BYTES:
-                raise runner.RunError("ဖိုင် 256 KB ထက်ကြီးနေတယ်")
+                raise runner.RunError("ဖိုင် 2 MB ထက်ကြီးနေတယ်")
             restarted = False
             uid, sysuser = rec["uid"], rec["sysuser"]
             with INSTALL_LOCK:

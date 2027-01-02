@@ -24,3 +24,5 @@ aiosqlite
 gTTS
 flask
 psutil
+py7zr
+rarfile

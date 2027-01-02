@@ -1,7 +1,7 @@
 """.py ဖိုင်ကို run မလုပ်ဘဲ ast နဲ့ ဖတ်ပြီး pip package စာရင်း ထုတ်"""
 import ast, re, sys
 
-MAX_BYTES = 256 * 1024
+MAX_BYTES = 2 * 1024 * 1024
 STDLIB = set(sys.stdlib_module_names)
 DENY_IMPORTS = {"ctypes", "_ctypes", "pty"}
 PKG_MAP = {
